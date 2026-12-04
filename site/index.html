@@ -151,6 +151,10 @@ h1 a{white-space:nowrap}header .m{max-width:44%;line-height:1.3}td a{text-decora
 .mlink{display:inline-block;margin:6px 0 10px;color:var(--link);text-decoration:none;font-weight:600}.fx a.s{text-decoration:none;color:inherit;justify-content:center}
 .scl{display:inline-flex;align-items:center;gap:4px;font-weight:700;text-decoration:none;color:inherit;background:var(--ice);border-radius:10px;padding:7px 10px;white-space:nowrap}.scl span{color:var(--a);font-size:16px;line-height:1}.scl:active{transform:scale(.95)}
 .tt td:nth-child(2),.tt th:nth-child(2){padding-left:12px;padding-right:14px;font-size:16px;color:var(--t);border-left:1px solid var(--b)}.tt td:nth-child(2) b{font:700 17px var(--fd)}
+.tt td,.tt th{text-align:center;font-variant-numeric:tabular-nums}.tt td:first-child,.tt th:first-child{text-align:left}
+.tt td:nth-child(n+2),.tt th:nth-child(n+2){min-width:36px;padding-left:6px;padding-right:6px}
+.tt td:nth-child(2),.tt th:nth-child(2){min-width:56px}.tt td:nth-child(2) b{display:inline-block;min-width:2ch;font-variant-numeric:tabular-nums}
+.tt .tn{display:flex;align-items:center;height:32px}.tt .tn .rk{flex:none}.tt .tn .cr{margin:0 10px 0 0;vertical-align:baseline}
 .dd{margin-top:4px;line-height:1.35;font-size:13px}
 </style></head><body><main>
 <header><h1><a href="#">Статистика КХЛ</a></h1><div class="m" id="upd"></div></header>
@@ -462,7 +466,7 @@ function vTable(p){const c=p.conf||'all',s=season(),ts=c==='all'?T:T.filter(t=>c
 name={all:'Общая таблица',w:'Западная конференция',e:'Восточная конференция'}[c]||'Общая таблица';
 return `<h2>${name}</h2><div class="m">Сезон ${s} · ${rows.length} команд</div>`+chips([['all','Общая'],['w','Запад'],['e','Восток']],c,'conf',p)+
 `<div class="card"><table class="tt"><tr><th>Команда</th><th>О</th><th>И</th><th>В</th><th>ВО</th><th>ВБ</th><th>ПБ</th><th>ПО</th><th>П</th><th>Ш</th><th>РШ</th></tr>`+
-rows.map((o,i)=>`<tr><td><span class="rk r${i<3?i+1:0}">${i+1}</span>${cr(o.t,24)}<a href="#" style="color:inherit" ${go({view:'team',t:o.t,venue:'all',win:'s'},{})}>${esc(o.t)}</a></td><td><b>${o.pts}</b></td><td>${o.gp}</td><td>${o.w}</td><td>${o.wo}</td><td>${o.wb}</td><td>${o.lb}</td><td>${o.lo}</td><td>${o.l}</td><td>${o.gf}-${o.ga}</td><td>${sgn(o.gf-o.ga)}</td></tr>`).join('')+'</table></div>'+
+rows.map((o,i)=>`<tr><td><div class="tn"><span class="rk r${i<3?i+1:0}">${i+1}</span>${cr(o.t,24)}<a href="#" style="color:inherit" ${go({view:'team',t:o.t,venue:'all',win:'s'},{})}>${esc(o.t)}</a></div></td><td><b>${o.pts}</b></td><td>${o.gp}</td><td>${o.w}</td><td>${o.wo}</td><td>${o.wb}</td><td>${o.lb}</td><td>${o.lo}</td><td>${o.l}</td><td>${o.gf}-${o.ga}</td><td>${sgn(o.gf-o.ga)}</td></tr>`).join('')+'</table></div>'+
 '<p class="m">О — очки, И — игры, В — победы в основное время, ВО — победы в овертайме, ВБ — победы по буллитам, ПБ — поражения по буллитам, ПО — поражения в овертайме, П — поражения в основное время. За победу в любом виде 2 очка, за поражение в ОТ или по буллитам 1. Ш — забитые и пропущенные (без победного буллита), РШ — разница. Места: очки, затем победы в основное время, все победы, разница шайб, забитые.</p>'}
 function vList(){return `${liveCards()}${strip()}<div class="h2c"><div class="hc1">${recent()}</div><div class="hc2"><div class="row"><button ${go({view:'table',conf:'all'},{})}>🏆 Турнирная таблица</button><button ${go({view:'cal',st:'all'},{})}>📅 Календарь лиги</button><button ${go({view:'league',cat:'pts',venue:'all',win:'s'},{})}>📊 Статистика лиги</button><button data-go="view=vs&a=&b=&venue=all&win=s">⚔️ Сравнить две команды</button></div>
 <input id="q" type="search" placeholder="Найти команду…"><div class="grid" id="tg">${T.map(t=>`<button ${go({view:'team',t,venue:'all',win:'s'},{})}>${cr(t,38)}<span>${esc(t)}</span></button>`).join('')}</div></div></div>`}
