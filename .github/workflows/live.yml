@@ -20,6 +20,6 @@ jobs:
         run: python scripts/live.py
         env:
           KHL_SEASON_ID: "1436"
-          KHL_FIRST_ID: "901978"
+          KHL_FIRST_ID: "901977"
           PDF_DIR: data
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}   # нужен, чтобы публиковать live.json в ветку live
