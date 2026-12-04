@@ -38,7 +38,7 @@ from stats import Match
 log = logging.getLogger("khl-bot")
 
 SEASON_ID = os.getenv("KHL_SEASON_ID", "1436")
-FIRST_ID = int(os.getenv("KHL_FIRST_ID", "901978"))      # id первой игры сезона
+FIRST_ID = int(os.getenv("KHL_FIRST_ID", "901977"))      # id первой игры сезона
 LOOKAHEAD = int(os.getenv("KHL_LOOKAHEAD", "40"))         # сколько id подряд пробуем после последнего найденного
 LAST_ID = int(os.getenv("KHL_LAST_ID", "904000"))         # пробуем id минимум до этого значения (с запасом)
 MISS_RETRY_H = int(os.getenv("KHL_MISS_RETRY_H", "48"))   # через сколько часов повторять «дыры» (404)
