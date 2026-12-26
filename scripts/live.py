@@ -150,7 +150,7 @@ def main():
                 new = SM.apply_ajax(rec, raw, mid, known)
                 if new:
                     ajax_ok[0] += 1
-                    return mid, keep_newer(rec, new)
+                    return mid, keep_newer(rec, new, from_ajax=True)
             except Exception as e:
                 log.warning("sportmail %s: ajax %r", mid, e)
         try:
