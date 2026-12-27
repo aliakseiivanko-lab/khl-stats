@@ -1634,7 +1634,7 @@ details.g-item summary:hover { background: var(--surface-hover); }
 
 tr.fav-row td { background: var(--fav-soft) !important; }
 tr.fav-row td:first-child { box-shadow: inset 3px 0 0 var(--fav); }
-.fx.fav-row { background: var(--fav-soft); box-shadow: inset 3px 0 0 var(--fav); }
+.fx.fav-row, .mini-row.fav-row { background: var(--fav-soft); box-shadow: inset 3px 0 0 var(--fav); }
 .tk-cell.is-fav { box-shadow: inset 0 3px 0 var(--fav); background: color-mix(in srgb, var(--fav) 6%, var(--scorebar-bg)); }
 .club-tile.is-fav { border-color: var(--fav-line); background: color-mix(in srgb, var(--fav) 5%, var(--surface)); }
 .po-team.fav-team { color: var(--text); font-weight: 700; background: var(--fav-soft); border-radius: 3px; padding: 2px 5px; margin: -2px -5px; }
@@ -2029,7 +2029,6 @@ function openFavPicker() {
     </div>`;
   document.body.appendChild(wrap);
 }
-syncFavHeader();
 
 function syncThemeIcon() {
   const dark = document.documentElement.getAttribute('data-theme') === 'dark';
@@ -3432,7 +3431,7 @@ function heroBanner(rkMap) {
 }
 
 function homeStandings(p) {
-  const hc = p.hcf === 'e' ? 'e' : 'w';
+  const hc = ['w', 'e'].includes(p.hcf) ? p.hcf : (FAV && T.includes(FAV) ? confOf(FAV) : 'w');
   const s = season();
   const rows = standings(T.filter(t => confOf(t) === hc), s);
 
@@ -3512,10 +3511,10 @@ function homeSpotlight(p) {
     if (!PG.length) body = '<div class="empty">Загрузка статистики игроков…</div>';
     else {
       const top = aggregatePlayers().filter(o => o.pos !== 'в').sort((a, b) => sp === 'pts' ? (b.pts - a.pts || b.g - a.g) : (b.g - a.g || b.pts - a.pts)).slice(0, 8);
-      body = top.map((o, i) => `<a class="mini-row" href="#view=player&t=${encodeURIComponent(o.team)}&n=${encodeURIComponent(o.name)}">
+      body = top.map((o, i) => `<a class="mini-row${isFav(o.team) ? ' fav-row' : ''}" href="#view=player&t=${encodeURIComponent(o.team)}&n=${encodeURIComponent(o.name)}">
         <span class="mini-rk${i < 3 ? ' top' : ''}">${i + 1}</span>
         ${cr(o.team, 26)}
-        <span class="mini-main"><span class="mini-name">${esc(o.name)}</span><span class="mini-sub">${esc(o.team)} · ${o.gp} игр</span></span>
+        <span class="mini-main"><span class="mini-name">${esc(o.name)}${favMark(o.team)}</span><span class="mini-sub">${esc(o.team)} · ${o.gp} игр</span></span>
         <span class="mini-val"><b>${sp === 'pts' ? o.pts : o.g}</b><span>${sp === 'pts' ? `${o.g}+${o.a}` : `${o.pts} очк.`}</span></span>
       </a>`).join('');
     }
@@ -3525,10 +3524,10 @@ function homeSpotlight(p) {
     if (!PG.length) body = '<div class="empty">Загрузка статистики вратарей…</div>';
     else {
       const top = aggregatePlayers().filter(o => o.pos === 'в' && o.sa >= 150).sort((a, b) => (b.gsax || 0) - (a.gsax || 0)).slice(0, 8);
-      body = top.map((o, i) => `<a class="mini-row" href="#view=player&t=${encodeURIComponent(o.team)}&n=${encodeURIComponent(o.name)}">
+      body = top.map((o, i) => `<a class="mini-row${isFav(o.team) ? ' fav-row' : ''}" href="#view=player&t=${encodeURIComponent(o.team)}&n=${encodeURIComponent(o.name)}">
         <span class="mini-rk${i < 3 ? ' top' : ''}">${i + 1}</span>
         ${cr(o.team, 26)}
-        <span class="mini-main"><span class="mini-name">${esc(o.name)}</span><span class="mini-sub">${esc(o.team)} · ${f(o.sv_pct, 1)}%</span></span>
+        <span class="mini-main"><span class="mini-name">${esc(o.name)}${favMark(o.team)}</span><span class="mini-sub">${esc(o.team)} · ${f(o.sv_pct, 1)}%</span></span>
         <span class="mini-val"><b class="${(o.gsax || 0) >= 0 ? 'win-val' : 'loss-val'}">${sg(o.gsax, 1)}</b><span>GSAx</span></span>
       </a>`).join('');
     }
@@ -3536,10 +3535,10 @@ function homeSpotlight(p) {
     footHref = '#view=league&grp=adv&cat=xgp&venue=all&win=s';
     footLbl = 'Вся аналитика';
     const top = T.map(t => ({ t, st: calc(sel(t, null, 'all', s)) })).filter(x => x.st.xg_pct != null).sort((a, b) => b.st.xg_pct - a.st.xg_pct).slice(0, 8);
-    body = top.map((o, i) => `<a class="mini-row" href="#" ${go({ view: 'team', t: o.t, venue: 'all', win: 's', tab: 'adv' }, {})}>
+    body = top.map((o, i) => `<a class="mini-row${isFav(o.t) ? ' fav-row' : ''}" href="#" ${go({ view: 'team', t: o.t, venue: 'all', win: 's', tab: 'adv' }, {})}>
       <span class="mini-rk${i < 3 ? ' top' : ''}">${i + 1}</span>
       ${cr(o.t, 26)}
-      <span class="mini-main"><span class="mini-name">${esc(o.t)}</span><span class="mini-sub">xGF ${f(o.st.xgf_pg, 2)} · xGA ${f(o.st.xga_pg, 2)}</span></span>
+      <span class="mini-main"><span class="mini-name">${esc(o.t)}${favMark(o.t)}</span><span class="mini-sub">xGF ${f(o.st.xgf_pg, 2)} · xGA ${f(o.st.xga_pg, 2)}</span></span>
       <span class="mini-val"><b class="${o.st.xg_pct >= 50 ? 'win-val' : 'loss-val'}">${f(o.st.xg_pct, 1)}%</b><span>xG%</span></span>
     </a>`).join('');
   }
@@ -4063,7 +4062,7 @@ function vPlayers(p) {
     <div class="controls-bar">
       ${seg([['all', 'Все полевые'], ['f', 'Нападающие'], ['d', 'Защитники'], ['g', 'Вратари']], pos, 'pos', { ...p, cat: '', dir: '' })}
       ${winCtrl(w, p)}
-      ${FAV && T.includes(FAV) ? `<button type="button" class="fav-filter-btn${tm === FAV ? ' on' : ''}" ${go({ tm: tm === FAV ? '' : FAV }, p)}>${ICO.starFill}${esc(abbr(FAV))}</button>` : ''}
+      ${FAV && T.includes(FAV) ? `<button type="button" class="fav-filter-btn${tm === FAV ? ' on' : ''}" ${go({ tm: tm === FAV ? '' : FAV, conf: 'all' }, p)}>${ICO.starFill}${esc(abbr(FAV))}</button>` : ''}
       <input class="input" type="search" data-plq value="${esc(p.pq || '')}" placeholder="Поиск игрока…" style="width:185px;max-width:100%">
     </div>
     <details class="filter-fold">
