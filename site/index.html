@@ -948,8 +948,9 @@ details.filter-fold summary::-webkit-details-marker { display: none; }
 .cr {
   --z: 28px;
   position: relative;
-  display: inline-grid;
-  place-items: center;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
   flex: none;
   width: var(--z);
   height: var(--z);
@@ -964,7 +965,7 @@ details.filter-fold summary::-webkit-details-marker { display: none; }
 .cr::after { content: attr(data-m); }
 .cr.lg { background: transparent; border-radius: 0; }
 .cr.lg::after { content: none; }
-.cr img { width: 100%; height: 100%; object-fit: contain; display: block; }
+.cr img { width: 100%; height: 100%; max-width: 100%; max-height: 100%; min-width: 0; min-height: 0; object-fit: contain; display: block; }
 
 /* ─── Fixture Rows ─── */
 .day-hdr {
@@ -1372,7 +1373,6 @@ tr.playoff-cut td { border-bottom: 2px dashed var(--accent); }
 }
 .h2h-row:last-child { border-bottom: 0; }
 .h2h-row:hover { background: var(--surface-hover); }
-.h2h-shots { min-width: 48px; text-align: right; }
 @media (max-width: 780px) {
   .preview-two { grid-template-columns: 1fr; }
   .h2h-summary { padding: 14px 12px; gap: 8px; }
@@ -1380,8 +1380,7 @@ tr.playoff-cut td { border-bottom: 2px dashed var(--accent); }
   .h2h-tname { font-size: 12px; }
 }
 @media (max-width: 560px) {
-  .h2h-row { grid-template-columns: 44px 58px minmax(0, 1fr) auto; padding: 9px 12px; gap: 6px; font-size: 12.5px; }
-  .h2h-shots { display: none; }
+  .h2h-row { grid-template-columns: 44px 58px minmax(0, 1fr) auto auto; padding: 9px 12px; gap: 6px; font-size: 12.5px; }
 }
 
 /* ─── Win Probability Card (Centered Minimal Ratio) ─── */
@@ -5121,7 +5120,6 @@ function h2hSection(home, away, title = 'Очные встречи команд'
         </div>
         <div class="h2h-mid">
           <div class="h2h-goals">${gH} : ${gA}</div>
-          <div class="h2h-mid-sub">Шайбы · ${f(avgTot, 1)} / матч${otN ? ` · ${otN} ОТ/Б` : ''}</div>
         </div>
         <div class="h2h-side right">
           <span class="h2h-wins" style="margin-right:auto">${wA}</span>
@@ -5137,8 +5135,6 @@ function h2hSection(home, away, title = 'Очные встречи команд'
           const hIsHome = m.home === home;
           const scH = hIsHome ? m.home_goals : m.away_goals;
           const scA = hIsHome ? m.away_goals : m.home_goals;
-          const shH = hIsHome ? m.home_shots : m.away_shots;
-          const shA = hIsHome ? m.away_shots : m.home_shots;
           const suf = m.so ? ' Б' : m.ot ? ' ОТ' : '';
           const hWon = scH > scA;
           return `<a class="h2h-row" href="${mHref(m)}">
@@ -5150,7 +5146,7 @@ function h2hSection(home, away, title = 'Очные встречи команд'
               <span style="font-weight:${!hWon ? 700 : 500}">${esc(m.away)}</span>
             </span>
             <span class="recent-score">${m.home_goals}:${m.away_goals}${suf}</span>
-            <span class="meta mono h2h-shots">${shH != null && shA != null ? `${shH}:${shA}` : '→'}</span>
+            <span class="meta">→</span>
           </a>`;
         }).join('')}
       </div>
