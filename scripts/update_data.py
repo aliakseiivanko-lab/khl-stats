@@ -22,9 +22,11 @@ for x in filter(None, os.getenv("KHL_EXTRA_IDS", "").replace(" ", "").split(",")
         except Exception as e:
             print("доп. протокол", gid, "не скачался:", repr(e))
 
+new_cnt = 0
 blocked = False
 try:
-    print("скачано новых:", P.download_all())
+    new_cnt = P.download_all()
+    print("скачано новых:", new_cnt)
 except P.Blocked as e:
     blocked = True
     print("ВНИМАНИЕ:", e)
@@ -32,28 +34,45 @@ before = {k: dict(v) for k, v in P.load_games().items()}
 refreshed = []
 if not blocked:                         # перекачиваем игры, где мог остаться промежуточный счёт
     try:
-        refreshed = P.refresh_stale(int(os.getenv("KHL_REFRESH_DAYS", "3")))
+        refreshed = P.refresh_stale(int(os.getenv("KHL_REFRESH_DAYS", "2")))
     except Exception as e:
         print("перепроверка протоколов не удалась:", repr(e))
 games = P.parse_new()
-ms = P.build_matches()
+ms = P.build_matches(games)
 Path("site/data").mkdir(parents=True, exist_ok=True)
-Path("site/data/matches.json").write_text(json.dumps({"updated": now(), "matches": [asdict(m) for m in ms]},
-                                                    ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+matches_path = Path("site/data/matches.json")
+goals_path = Path("site/data/goals.json")
+if new_cnt or refreshed or games != before or not matches_path.exists() or not goals_path.exists():
+    matches_path.write_text(json.dumps({"updated": now(), "matches": [asdict(m) for m in ms]},
+                                       ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
+    # голы с ассистентами и удаления по каждому матчу — для страницы матча (грузится по требованию)
+    gj = {f"{r['date']}|{r['home']}|{r['away']}": {"g": r.get("gl", []), "p": r.get("pl", []), "ar": r.get("arena"), "at": r.get("att")}
+          for r in games.values() if not r.get("bad") and r.get("date") and "gl" in r}
+    goals_path.write_text(json.dumps({"updated": now(), "games": gj}, ensure_ascii=False, separators=(",", ":")),
+                          encoding="utf-8")
+    print("goals.json: матчей с событиями:", len(gj))
+else:
+    print("matches.json / goals.json: изменений нет — запись пропущена")
 
-# голы с ассистентами и удаления по каждому матчу — для страницы матча (грузится по требованию)
-gj = {f"{r['date']}|{r['home']}|{r['away']}": {"g": r.get("gl", []), "p": r.get("pl", []), "ar": r.get("arena"), "at": r.get("att")}
-      for r in games.values() if not r.get("bad") and r.get("date") and "gl" in r}
-Path("site/data/goals.json").write_text(json.dumps({"updated": now(), "games": gj}, ensure_ascii=False, separators=(",", ":")),
-                                        encoding="utf-8")
-print("goals.json: матчей с событиями:", len(gj))
-
-try:                                                    # календарь (будущие матчи); сбой не должен ронять обновление
-    import khl_schedule as SC
-    n = SC.update(sorted({t for m in ms for t in (m.home, m.away)}), ms[-1].season if ms else None)
-    print("календарь: игр в расписании:", n)
-except Exception as e:
-    print("календарь: не обновлён:", repr(e))
+sched_path = Path("site/data/schedule.json")
+sched_stale = True
+if sched_path.exists() and not os.getenv("KHL_FORCE_SCHEDULE"):
+    try:
+        su = json.loads(sched_path.read_text(encoding="utf-8")).get("updated") or ""
+        if su:
+            age_h = (dt.datetime.now(dt.timezone.utc) - dt.datetime.fromisoformat(su.replace("Z", "+00:00"))).total_seconds() / 3600
+            sched_stale = age_h >= 6
+    except Exception:
+        sched_stale = True
+if sched_stale:
+    try:                                                    # календарь (будущие матчи); сбой не должен ронять обновление
+        import khl_schedule as SC
+        n = SC.update(sorted({t for m in ms for t in (m.home, m.away)}), ms[-1].season if ms else None)
+        print("календарь: игр в расписании:", n)
+    except Exception as e:
+        print("календарь: не обновлён:", repr(e))
+else:
+    print("календарь: свежий (< 6 ч) — пропуск")
 
 PJ = P.PDF_DIR / "players.json"
 store = P._load_json(PJ, {})
@@ -80,7 +99,7 @@ def job(gid):
     try:
         f = P.PDF_DIR / f"game-{gid}-ru.pdf"
         data = f.read_bytes() if f.exists() else P.fetch_pdf(int(gid))
-        time.sleep(0.15)
+        time.sleep(0.05)
         return gid, {"v": PL.VERSION, "id": int(gid), "d": r["date"], "h": r["home"], "a": r["away"],
                      "p": PL.parse_players(data, r["home"], r["away"])}
     except Exception as e:
@@ -88,15 +107,20 @@ def job(gid):
         return gid, None
 
 
-print("игроки: разбираю игр:", len(todo), flush=True)
-with ThreadPoolExecutor(4) as ex:
-    for n, (gid, rec) in enumerate(ex.map(job, todo), 1):
-        if rec:
-            store[gid] = rec
-        if n % 20 == 0:
-            save_players()
-            print("игроки: готово", n, "из", len(todo), flush=True)
-save_players()
+if todo:
+    print("игроки: разбираю недостающих игр:", len(todo), flush=True)
+    with ThreadPoolExecutor(8) as ex:
+        for n, (gid, rec) in enumerate(ex.map(job, todo), 1):
+            if rec:
+                store[gid] = rec
+            if n % 20 == 0:
+                save_players()
+                print("игроки: готово", n, "из", len(todo), flush=True)
+    save_players()
+elif not Path("site/data/players.json").exists():
+    save_players()
+else:
+    print("игроки: все составы уже есть — пропуск")
 
 bad = [f"{g}: {r.get('bad') or r.get('warn')}" for g, r in games.items() if r.get("bad") or r.get("warn")]
 msg = (f"Матчей: {len(ms)}, последний: {ms[-1].date if ms else '–'}. Игр с составами: {len(store)}. "

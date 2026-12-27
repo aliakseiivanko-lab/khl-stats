@@ -6,44 +6,72 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["site/**", "scripts/**", ".github/workflows/**"]
+    paths: ["site/**", "scripts/**", "!scripts/live*.py", ".github/workflows/update.yml"]
 permissions:
   contents: write
   pages: write
   id-token: write
 concurrency:
   group: pages
-  cancel-in-progress: false
+  cancel-in-progress: true
 jobs:
   update:
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 25
     steps:
       - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - name: Проверить, нужны ли протоколы
+        id: chk
+        run: |
+          if [ "${{ github.event_name }}" != "push" ]; then
+            echo "run_data=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          BEFORE="${{ github.event.before }}"
+          if [ -z "$BEFORE" ] || [ "$BEFORE" = "0000000000000000000000000000000000000000" ]; then
+            echo "run_data=true" >> "$GITHUB_OUTPUT"
+            exit 0
+          fi
+          if git diff --name-only "$BEFORE" "${{ github.sha }}" | grep -qE '^(scripts/(update_data|protocols|players|stats|khl_schedule|fetch_logos)\.py|\.github/workflows/update\.yml)'; then
+            echo "run_data=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run_data=false" >> "$GITHUB_OUTPUT"
+            echo "Только правки сайта — пропускаю загрузку протоколов для быстрого деплоя"
+          fi
       - uses: actions/setup-python@v5
-        with: { python-version: "3.12" }
-      - run: pip install pypdf
-      - name: Скачать и разобрать протоколы
+        if: steps.chk.outputs.run_data == 'true'
+        with:
+          python-version: "3.12"
+          cache: "pip"
+      - name: Установить pypdf
+        if: steps.chk.outputs.run_data == 'true'
+        run: pip install --quiet pypdf
+      - name: Скачать и разобрать только недостающие протоколы
         id: upd
+        if: steps.chk.outputs.run_data == 'true'
         continue-on-error: true      # сбой khl.ru не должен мешать выкатить сайт с уже имеющимися данными
-        timeout-minutes: 35
+        timeout-minutes: 15
         run: python scripts/update_data.py
         env:
           KHL_SEASON_ID: "1436"
           KHL_FIRST_ID: "901977"
-          KHL_LAST_ID: "904000"
-          KHL_LOOKAHEAD: "120"
-          KHL_MISS_RETRY_H: "1"
-          KHL_REFRESH_DAYS: "3"     # игры последних N дней перепроверяются: счёт мог быть промежуточным
+          KHL_LAST_ID: "0"          # 0 = не прощупывать заведомо пустой хвост до 904000
+          KHL_LOOKAHEAD: "40"
+          KHL_MISS_RETRY_H: "24"
+          KHL_REFRESH_DAYS: "2"     # игры последних N дней перепроверяются: счёт мог быть промежуточным
           KHL_EXTRA_IDS: ""
-          KHL_CALENDAR_URL: ""      # необязательно: запасной JSON-адрес календаря khl.ru; основной источник — championat.com
-          KHL_CALENDAR_POST: ""     # если запрос POST — тело запроса из вкладки «Полезная нагрузка»
+          KHL_CALENDAR_URL: ""
+          KHL_CALENDAR_POST: ""
           PDF_DIR: data
           KHL_COOKIE: ${{ secrets.KHL_COOKIE }}
       - name: Скачать эмблемы команд (только недостающие)
+        if: steps.chk.outputs.run_data == 'true'
         continue-on-error: true
         run: python scripts/fetch_logos.py
       - name: Сохранить данные в репозиторий
+        if: steps.chk.outputs.run_data == 'true'
         run: |
           git config user.name github-actions
           git config user.email actions@github.com
@@ -51,7 +79,6 @@ jobs:
           git diff --cached --quiet && exit 0
           git commit -m "data: update"
           for i in 1 2 3 4; do
-            # при конфликте данных (параллельный запуск) берём версию этого запуска: она свежее
             if git pull --rebase -X theirs && git push; then exit 0; fi
             git rebase --abort 2>/dev/null || true
             sleep 5
@@ -66,7 +93,7 @@ jobs:
       - uses: actions/upload-pages-artifact@v3
         with: { path: _site }
       - name: Итог обновления данных
-        if: steps.upd.outcome == 'failure'
+        if: steps.chk.outputs.run_data == 'true' && steps.upd.outcome == 'failure'
         run: echo "::warning::update_data.py завершился с ошибкой (возможно, khl.ru блокирует запросы) — сайт выложен со старыми данными"
 
   deploy:

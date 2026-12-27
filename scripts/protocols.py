@@ -39,9 +39,9 @@ log = logging.getLogger("khl-bot")
 
 SEASON_ID = os.getenv("KHL_SEASON_ID", "1436")
 FIRST_ID = int(os.getenv("KHL_FIRST_ID", "901977"))      # id первой игры сезона
-LOOKAHEAD = int(os.getenv("KHL_LOOKAHEAD", "40"))         # сколько id подряд пробуем после последнего найденного
-LAST_ID = int(os.getenv("KHL_LAST_ID", "904000"))         # пробуем id минимум до этого значения (с запасом)
-MISS_RETRY_H = int(os.getenv("KHL_MISS_RETRY_H", "48"))   # через сколько часов повторять «дыры» (404)
+LOOKAHEAD = int(os.getenv("KHL_LOOKAHEAD", "40"))         # сколько id подряд пробуем после последнего сыгранного
+LAST_ID = int(os.getenv("KHL_LAST_ID", "0"))              # 0 = не прощупывать заведомо пустой хвост до 904000
+MISS_RETRY_H = int(os.getenv("KHL_MISS_RETRY_H", "24"))   # через сколько часов повторять «дыры» (404)
 PDF_DIR = Path(os.getenv("PDF_DIR", "protocols")) / SEASON_ID
 GAMES_PATH = PDF_DIR / "games.json"
 MISS_PATH = PDF_DIR / "_misses.json"
@@ -71,7 +71,7 @@ _opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(_jar))
 _warmed = False
 
 
-def _open(url: str, timeout: int = 30) -> bytes:
+def _open(url: str, timeout: int = 15) -> bytes:
     h = dict(_HEADERS)
     if os.getenv("KHL_COOKIE"):                 # cookie из браузера, если сайт не пускает бота
         h["Cookie"] = os.environ["KHL_COOKIE"]
@@ -104,7 +104,7 @@ def fetch_pdf(gid: int) -> bytes:
             if data[:5] == b"%PDF-":
                 return data
             last = ValueError(f"ответ не PDF: {data[:60]!r}")
-        time.sleep(1.0)
+        time.sleep(0.4)
     raise last  # type: ignore[misc]
 
 
@@ -134,8 +134,25 @@ def _save_json(path: Path, obj):
     _atomic_write(path, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
 
-def download_all(on_batch=None, workers: int = 4, delay: float = 0.2) -> int:
-    """Качает PDF по id подряд от FIRST_ID, пока находятся новые. Уже скачанные пропускает.
+def _anchor_id(have: set[int]) -> int:
+    """Опорный id последней «обычной» игры (отбрасывает единичные перенесённые матчи с далёким id вроде 902665)."""
+    if not have:
+        return FIRST_ID - 1
+    games = load_games()
+    dated = sorted((int(k), r.get("date") or "") for k, r in games.items() if not r.get("bad") and r.get("date"))
+    if dated:
+        recent = [gid for gid, _ in sorted(dated, key=lambda x: (x[1], x[0]))[-20:]]
+        med = sorted(recent)[len(recent) // 2]
+        normal = [gid for gid in have if gid <= med + 100]
+        if normal:
+            return max(normal)
+    s = sorted(have)
+    med = s[int(len(s) * 0.95)] if len(s) >= 20 else s[-1]
+    return max((gid for gid in s if gid <= med + 100), default=s[-1])
+
+
+def download_all(on_batch=None, workers: int = 8, delay: float = 0.05) -> int:
+    """Качает только недостающие и новые PDF вокруг опорного id. Уже скачанные и свежие 404 пропускает.
     Возвращает, сколько файлов скачано. on_batch() вызывается после каждой пачки."""
     PDF_DIR.mkdir(parents=True, exist_ok=True)
     have = have_ids()
@@ -143,12 +160,13 @@ def download_all(on_batch=None, workers: int = 4, delay: float = 0.2) -> int:
     total = 0
     while True:
         now = time.time()
-        last = max(have, default=FIRST_ID - 1)
-        todo = [g for g in range(FIRST_ID, max(last + LOOKAHEAD, LAST_ID) + 1)
-                if g not in have and now - misses.get(str(g), 0) > MISS_RETRY_H * 3600]
+        anchor = _anchor_id(have)
+        tail_end = max(anchor + LOOKAHEAD, LAST_ID) if LAST_ID > 0 else anchor + LOOKAHEAD
+        todo = [g for g in range(FIRST_ID, tail_end + 1)
+                if g not in have and (g > anchor or now - misses.get(str(g), 0) > MISS_RETRY_H * 3600)]
         if not todo:
             break
-        log.info("khl.ru: пробую %d id (%d–%d), уже есть %d", len(todo), todo[0], todo[-1], len(have))
+        log.info("khl.ru: пробую %d id (%d–%d), опорный %d, уже есть %d", len(todo), todo[0], todo[-1], anchor, len(have))
 
         def job(gid):
             try:
@@ -158,19 +176,21 @@ def download_all(on_batch=None, workers: int = 4, delay: float = 0.2) -> int:
             except Exception as e:
                 return gid, None, e
             finally:
-                time.sleep(delay)
+                if delay:
+                    time.sleep(delay)
 
-        found, errors, new_miss = 0, [], []
+        found_ids, errors, new_miss = [], [], []
         with ThreadPoolExecutor(max_workers=workers) as ex:
             for gid, data, err in ex.map(job, todo):
                 if data:
                     _atomic_write(PDF_DIR / f"game-{gid}-ru.pdf", data)
                     have.add(gid)
-                    found += 1
+                    found_ids.append(gid)
                 elif err == "404":
                     new_miss.append(gid)
                 else:
                     errors.append((gid, err))
+        found = len(found_ids)
         if not found and not have and len(errors) >= 10:
             gid, err = errors[0]
             raise Blocked(f"khl.ru не отдаёт PDF (id {gid}: {err!r}). Запусти diag_khl.py, задай KHL_COOKIE "
@@ -178,21 +198,21 @@ def download_all(on_batch=None, workers: int = 4, delay: float = 0.2) -> int:
         if errors:
             log.warning("khl.ru: ошибок %d, напр. id %s: %r (повторю при следующем обновлении)",
                         len(errors), errors[0][0], errors[0][1])
-        top = max(have, default=0)
+        new_anchor = _anchor_id(have)
         for g in new_miss:
-            if g < top:                                  # дыры внутри диапазона; хвост не запоминаем
+            if g < new_anchor:                           # дыры внутри обычного диапазона; хвост не запоминаем
                 misses[str(g)] = now
         _save_json(MISS_PATH, misses)
         total += found
         log.info("khl.ru: скачано в этой пачке %d", found)
         if found and on_batch:
             on_batch()
-        if not found:
+        if not found or not any(g > anchor for g in found_ids):
             break
     return total
 
 
-def refresh_stale(recent_days: int = 3, workers: int = 4) -> list[int]:
+def refresh_stale(recent_days: int = 2, workers: int = 8) -> list[int]:
     """Перекачивает протоколы, в которых счёт мог остаться промежуточным.
 
     Это (1) записи, разобранные старой версией парсера (без проверки «Окончание матча»), и
@@ -215,7 +235,7 @@ def refresh_stale(recent_days: int = 3, workers: int = 4) -> list[int]:
             log.warning("перепроверка %s не удалась: %r", gid, e)
             return gid, None
         finally:
-            time.sleep(0.2)
+            time.sleep(0.05)
 
     changed = []
     with ThreadPoolExecutor(max_workers=workers) as ex:

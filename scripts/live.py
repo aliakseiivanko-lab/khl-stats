@@ -14,7 +14,7 @@ import live_sm as SM
 log = logging.getLogger("live")
 ROOT = Path(__file__).resolve().parent.parent
 MSK = dt.timezone(dt.timedelta(hours=3))
-INTERVAL = int(os.getenv("LIVE_INTERVAL", "15"))        # период обновления, сек
+INTERVAL = int(os.getenv("LIVE_INTERVAL", "12"))        # период обновления, сек
 RUN_MIN = int(os.getenv("LIVE_RUN_MIN", "330"))         # максимум работы одного запуска, мин
 RESCAN = int(os.getenv("LIVE_RESCAN", "240"))           # как часто искать новые начавшиеся игры, сек
 SPAN = int(os.getenv("LIVE_SPAN", "45"))                # сколько id вокруг последнего сыгранного проверяем
@@ -108,6 +108,8 @@ def sm_scan(known, today):
             links += [l for l in SM.match_links(SM.get(page)) if l not in links]
         except Exception as e:
             log.warning("sportmail %s: %r", page, e)
+        if page == "/hockey-khl/" and len(links) >= 3:
+            break
     log.info("sportmail: найдено ссылок на матчи КХЛ: %d", len(links))
 
     def one(l):
@@ -180,13 +182,13 @@ def main():
                         if merged["live"]:
                             new_items.append((mid, merged))
                 if new_items:                           # сразу дотягиваем события через AJAX, не ждём следующий тик
-                    with ThreadPoolExecutor(max_workers=6) as ex:
+                    with ThreadPoolExecutor(max_workers=8) as ex:
                         for mid, rec in ex.map(refresh, new_items):
                             sm[mid] = rec
                 next_scan = t0 + RESCAN
             else:                                       # идущие матчи обновляем параллельно
                 live_items = [(m, r) for m, r in sm.items() if r["live"]]
-                with ThreadPoolExecutor(max_workers=6) as ex:
+                with ThreadPoolExecutor(max_workers=8) as ex:
                     for mid, rec in ex.map(refresh, live_items):
                         sm[mid] = rec
         except Exception as e:
