@@ -129,21 +129,28 @@ def sm_scan(known, today):
         return {mid: rec for mid, rec in ex.map(one, links[:60]) if rec}
 
 
+def _load_matches_info():
+    p = ROOT / "site/data/matches.json"
+    try:
+        ms = json.loads(p.read_text(encoding="utf-8"))["matches"]
+        known = sorted({t for m in ms for t in (m["home"], m["away"])})
+        official = {(m["date"], m["home"], m["away"]) for m in ms}
+        return known, official, p.stat().st_mtime
+    except Exception:
+        return [], set(), 0.0
+
+
 def main():
-    log.info("live.py v4: ajax + JSON страницы")
+    log.info("live.py v5: ajax + keep finished games until official protocol")
     if not schedule_busy():
         log.info("по расписанию сейчас игр нет — выходим")
         return
-    try:
-        known = sorted({t for m in json.loads((ROOT / "site/data/matches.json").read_text(encoding="utf-8"))["matches"]
-                        for t in (m["home"], m["away"])})
-    except Exception:
-        known = []
+    known, official, matches_mtime = _load_matches_info()
     deadline = time.time() + RUN_MIN * 60
     sm: dict[str, dict] = {}
-    was_live, seen = set(), {}
     next_scan, idle, last_sig, last_pub = 0.0, 0, None, 0.0
     chg: dict = {}                                      # когда запись игры реально менялась в последний раз
+    out: list[dict] = []
 
     ajax_ok = [0]
 
@@ -151,7 +158,8 @@ def main():
         mid, rec = item
         if rec.get("_ajax"):                           # то, что страница сама опрашивает каждые 10 с (HTML кэшируется CDN)
             try:
-                raw = SM.get(rec["_ajax"], {"X-Requested-With": "XMLHttpRequest", "Referer": rec["_url"],
+                ref = rec["_url"] if str(rec["_url"]).startswith("http") else SM.BASE + rec["_url"]
+                raw = SM.get(rec["_ajax"], {"X-Requested-With": "XMLHttpRequest", "Referer": ref,
                                             "Accept": "application/json, text/plain, */*"})
                 new = SM.apply_ajax(rec, raw, mid, known)
                 if new:
@@ -173,35 +181,34 @@ def main():
         t0 = time.time()
         today = dt.datetime.now(MSK).date().isoformat()
         try:
-            if t0 >= next_scan:                         # раз в несколько минут ищем новые матчи
-                new_items = []
+            mp = ROOT / "site/data/matches.json"
+            if mp.exists() and mp.stat().st_mtime != matches_mtime:
+                known, official, matches_mtime = _load_matches_info()
+            if t0 >= next_scan:                         # раз в несколько минут ищем новые и уже завершившиеся матчи дня
+                need_ajax = []
                 for mid, rec in sm_scan(known, today).items():
-                    if rec["live"] or (rec["finished"] and (rec["home"], rec["away"]) in was_live):
+                    key_off = (rec.get("date") or today, rec["home"], rec["away"])
+                    if rec["live"] or (rec["finished"] and key_off not in official):
                         merged = keep_newer(sm.get(mid), rec)
                         sm[mid] = merged
-                        if merged["live"]:
-                            new_items.append((mid, merged))
-                if new_items:                           # сразу дотягиваем события через AJAX, не ждём следующий тик
+                        if merged["live"] or not merged.get("events"):
+                            need_ajax.append((mid, merged))
+                if need_ajax:                           # сразу дотягиваем события через AJAX для идущих и завершённых матчей без событий
                     with ThreadPoolExecutor(max_workers=8) as ex:
-                        for mid, rec in ex.map(refresh, new_items):
+                        for mid, rec in ex.map(refresh, need_ajax):
                             sm[mid] = rec
                 next_scan = t0 + RESCAN
-            else:                                       # идущие матчи обновляем параллельно
-                live_items = [(m, r) for m, r in sm.items() if r["live"]]
+            else:                                       # идущие матчи (и завершённые без событий) обновляем параллельно
+                live_items = [(m, r) for m, r in sm.items() if r["live"] or (r.get("finished") and not r.get("events"))]
                 with ThreadPoolExecutor(max_workers=8) as ex:
                     for mid, rec in ex.map(refresh, live_items):
                         sm[mid] = rec
         except Exception as e:
             log.warning("цикл не удался: %r", e)
         for key, rec in list(sm.items()):
-            pair = (rec["home"], rec["away"])
-            if rec["live"]:
-                was_live.add(pair)
-                seen.pop(key, None)
-            else:                                       # законченные матчи показываем ещё 45 минут
-                seen.setdefault(key, t0)
-                if t0 - seen[key] > 2700:
-                    sm.pop(key)
+            key_off = (rec.get("date") or today, rec["home"], rec["away"])
+            if not rec["live"] and (key_off in official or (rec.get("date") and rec["date"] < today)):
+                sm.pop(key)
         out = sorted((dict(r) for r in sm.values()), key=lambda r: (r.get("time") or "", str(r["id"])))
         for g in out:
             for k in [k for k in g if k.startswith("_")]:
@@ -231,7 +238,8 @@ def main():
         if idle >= 3:
             break
         time.sleep(max(1, INTERVAL - (time.time() - t0)))
-    publish([])
+    # Сохраняем уже завершённые матчи сегодняшнего дня, пока их протоколы не попадут в matches.json
+    publish(out)
 
 
 if __name__ == "__main__":
