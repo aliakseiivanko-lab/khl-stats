@@ -236,16 +236,31 @@ function parseMatchAjax(id, payload, homeHint, awayHint, known) {
     }
   }
 
-  // Fallback to posts if tabs didn't populate events
-  if (!events.length && data.posts) {
-    const postLists = Object.values(data.posts).filter(Array.isArray);
+  // Fallback to posts (root or translation tab) if tabs didn't populate events
+  const postsSrc = data.posts || tabs.find((t) => t?.alias === 'translation')?.data?.posts;
+  if (!events.length && postsSrc) {
+    const postLists = Object.values(postsSrc).filter(Array.isArray);
     for (const list of postLists) {
       for (const it of list) {
         if (!it?.text || !/^\d{1,3}:\d{2}$/.test(String(it.time || ''))) continue;
+        const icon = String(it.icon || '');
         if (it.type === 'goal') {
           const scM = String(it.text.score || '').match(/(\d+)\s*:\s*(\d+)/);
           if (!scM) continue;
           const ass = [it.text.player1, it.text.player2].filter(Boolean).join(', ');
+          const sit = icon.includes('emptyplus')
+            ? 'большинство, п.в.'
+            : icon.includes('emptyminus')
+              ? 'меньшинство, п.в.'
+              : icon.includes('empty')
+                ? 'пустые ворота'
+                : icon.includes('plus')
+                  ? 'большинство'
+                  : icon.includes('minus')
+                    ? 'меньшинство'
+                    : icon.includes('bullet')
+                      ? 'буллит'
+                      : '';
           events.push({
             t: String(it.time),
             per: Number(it.period) || undefined,
@@ -253,6 +268,7 @@ function parseMatchAjax(id, payload, homeHint, awayHint, known) {
             s: [Number(scM[1]), Number(scM[2])],
             p: String(it.text.player || '').trim(),
             a: ass,
+            ...(sit ? { sit } : {}),
           });
         } else if (it.type === 'penalty') {
           const minM = String(it.text.descr || '').match(/\d+/);
@@ -266,7 +282,7 @@ function parseMatchAjax(id, payload, homeHint, awayHint, known) {
         }
       }
     }
-    events.sort((a, b) => parseClockSec(a.t) - parseClockSec(b.t));
+    events.sort((a, b) => parseClockSec(a.t) - parseClockSec(b.t) || (a.per || 0) - (b.per || 0));
   }
 
   const pens = events.filter((e) => e.k === 'pen' && (e.h === 0 || e.h === 1));

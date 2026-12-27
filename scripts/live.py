@@ -32,7 +32,7 @@ def schedule_busy() -> bool:
             st = dt.datetime.fromisoformat(f"{g['d']}T{g['t']}").replace(tzinfo=MSK)
         except Exception:
             continue
-        if st - dt.timedelta(minutes=25) <= now <= st + dt.timedelta(hours=4):
+        if st - dt.timedelta(minutes=45) <= now <= st + dt.timedelta(hours=4, minutes=30):
             return True
     return False
 
@@ -87,12 +87,14 @@ def progress(r: dict) -> tuple:
     return (1 if r.get("finished") else 0, per, sc[0] + sc[1], len(r.get("events") or []), 1 if r.get("started") else 0)
 
 
-def keep_newer(old: dict | None, new: dict) -> dict:
+def keep_newer(old: dict | None, new: dict, from_ajax: bool = False) -> dict:
     """sportmail иногда отдаёт старую версию страницы (CDN): не даём записи откатиться назад."""
     if old:
         po, pn = progress(old), progress(new)
         per_back = pn[1] > 0 and pn[1] < po[1]                    # период сравниваем, только если он известен в новой версии
         if pn[0] < po[0] or pn[2] < po[2] or pn[3] < po[3] or pn[4] < po[4] or per_back:
+            if from_ajax and pn[0] >= po[0] and pn[2] >= po[2] and pn[3] >= po[3]:
+                return new
             log.info("sportmail %s: пришла устаревшая версия страницы: было %s, пришло %s — оставляю предыдущую", new.get("id"), po, pn)
             return old
     return new
@@ -117,6 +119,8 @@ def sm_scan(known, today):
             return mid, None
         if rec:
             rec["_url"] = l
+            if not rec.get("_ajax"):
+                rec["_ajax"] = f"{SM.BASE}/ajax{l}"
         return mid, rec
 
     with ThreadPoolExecutor(max_workers=6) as ex:
@@ -168,9 +172,17 @@ def main():
         today = dt.datetime.now(MSK).date().isoformat()
         try:
             if t0 >= next_scan:                         # раз в несколько минут ищем новые матчи
+                new_items = []
                 for mid, rec in sm_scan(known, today).items():
                     if rec["live"] or (rec["finished"] and (rec["home"], rec["away"]) in was_live):
-                        sm[mid] = keep_newer(sm.get(mid), rec)
+                        merged = keep_newer(sm.get(mid), rec)
+                        sm[mid] = merged
+                        if merged["live"]:
+                            new_items.append((mid, merged))
+                if new_items:                           # сразу дотягиваем события через AJAX, не ждём следующий тик
+                    with ThreadPoolExecutor(max_workers=6) as ex:
+                        for mid, rec in ex.map(refresh, new_items):
+                            sm[mid] = rec
                 next_scan = t0 + RESCAN
             else:                                       # идущие матчи обновляем параллельно
                 live_items = [(m, r) for m, r in sm.items() if r["live"]]

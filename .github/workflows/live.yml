@@ -1,7 +1,7 @@
 name: live
 on:
   schedule:
-    - cron: "*/10 6-20 * * *"        # 09:00–23:59 по Москве: проверка, не пора ли включать лайв
+    - cron: "*/5 6-21 * * *"         # 09:00–00:55 по Москве: проверка каждые 5 минут
   workflow_dispatch:
 concurrency:
   group: live

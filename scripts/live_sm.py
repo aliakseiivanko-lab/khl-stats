@@ -219,8 +219,15 @@ def read_state(state, mid, home: str, away: str, known: list[str]):
         if stats:
             info["stats"] = stats
 
-    if not info.get("events") and isinstance(root, dict) and isinstance(root.get("posts"), (dict, list)):
-        posts = root["posts"]
+    posts = root.get("posts") if isinstance(root, dict) else None
+    if not posts and isinstance(tabs, list):
+        for tab in tabs:
+            if isinstance(tab, dict) and tab.get("alias") == "translation":
+                tp = (tab.get("data") or {}).get("posts")
+                if isinstance(tp, (dict, list)):
+                    posts = tp
+                    break
+    if not info.get("events") and isinstance(posts, (dict, list)):
         items = [i for v in (posts.values() if isinstance(posts, dict) else [posts]) if isinstance(v, list) for i in v]
         evs = []
         for it in items:
@@ -229,15 +236,25 @@ def read_state(state, mid, home: str, away: str, known: list[str]):
             tx, t = it["text"], str(it.get("time") or "")
             if not re.match(r"\d{1,3}:\d{2}$", t):
                 continue
+            icon = str(it.get("icon") or "")
             if it.get("type") == "goal":
                 sc = re.match(r"(\d+)\s*:\s*(\d+)", str(tx.get("score") or ""))
                 if not sc:
                     continue
+                sit = (
+                    "большинство, п.в." if "emptyplus" in icon else
+                    "меньшинство, п.в." if "emptyminus" in icon else
+                    "пустые ворота" if "empty" in icon else
+                    "большинство" if "plus" in icon else
+                    "меньшинство" if "minus" in icon else
+                    "буллит" if "bullet" in icon else ""
+                )
                 evs.append({
                     "t": t, "per": int(it["period"]) if str(it.get("period", "")).isdigit() else None,
                     "k": "goal", "s": [int(sc.group(1)), int(sc.group(2))],
                     "p": (tx.get("player") or "").strip(),
                     "a": ", ".join(x for x in (tx.get("player1"), tx.get("player2")) if x).replace("..", "."),
+                    **({"sit": sit} if sit else {}),
                 })
             elif it.get("type") == "penalty":
                 mm = re.search(r"\d+", str(tx.get("descr") or ""))
@@ -247,7 +264,7 @@ def read_state(state, mid, home: str, away: str, known: list[str]):
                     "m": int(mm.group(0)) if mm else 2,
                 })
         if evs:
-            evs.sort(key=lambda e: _mins(e["t"]))
+            evs.sort(key=lambda e: (_mins(e["t"]), e.get("per") or 0))
             info["events"] = evs
     return info or None
 
@@ -284,7 +301,7 @@ def overlay(rec: dict, info: dict) -> dict:
     if info.get("played"):
         rec.update(finished=True, live=False, started=True)
         rec["status"] = "Завершён (Б)" if rec.get("so") else "Завершён (ОТ)" if rec.get("ot") else "Матч завершён"
-    elif info.get("online"):
+    elif info.get("online") or re.search(r"период|перерыв|овертайм|буллит|идёт|идет", str(info.get("status") or ""), re.I):
         rec.update(live=True, started=True, finished=False)
         if info.get("status"):
             rec["status"] = info["status"]
