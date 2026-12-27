@@ -44,7 +44,6 @@ jobs:
         if: steps.chk.outputs.run_data == 'true'
         with:
           python-version: "3.12"
-          cache: "pip"
       - name: Установить pypdf
         if: steps.chk.outputs.run_data == 'true'
         run: pip install --quiet pypdf
