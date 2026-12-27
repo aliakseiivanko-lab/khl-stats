@@ -1,6 +1,7 @@
 import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 
 const __filename = fileURLToPath(import.meta.url);
@@ -33,29 +34,38 @@ const ALIAS = {
   'ак барс': 'Ак Барс',
 };
 
-function loadKnownTeams() {
+const fileJsonCache = new Map();
+function readJsonCached(filePath) {
   try {
-    const raw = fs.readFileSync(path.join(SITE_DIR, 'data', 'matches.json'), 'utf8');
-    const data = JSON.parse(raw);
+    const st = fs.statSync(filePath);
+    const hit = fileJsonCache.get(filePath);
+    if (hit && hit.mtimeMs === st.mtimeMs) return hit.data;
+    const data = JSON.parse(fs.readFileSync(filePath, 'utf8'));
+    fileJsonCache.set(filePath, { mtimeMs: st.mtimeMs, data });
+    return data;
+  } catch {
+    return null;
+  }
+}
+
+function loadKnownTeams() {
+  const data = readJsonCached(path.join(SITE_DIR, 'data', 'matches.json'));
+  if (!data) return Object.values(ALIAS);
+  if (!data._knownTeams) {
     const set = new Set();
     for (const m of data.matches || []) {
       if (m.home) set.add(m.home);
       if (m.away) set.add(m.away);
     }
-    return [...set].sort();
-  } catch {
-    return Object.values(ALIAS);
+    data._knownTeams = [...set].sort();
   }
+  return data._knownTeams;
 }
 
 function loadScheduleByDate(dateStr) {
-  try {
-    const raw = fs.readFileSync(path.join(SITE_DIR, 'data', 'schedule.json'), 'utf8');
-    const data = JSON.parse(raw);
-    return (data.games || []).filter((g) => g.d === dateStr);
-  } catch {
-    return [];
-  }
+  const data = readJsonCached(path.join(SITE_DIR, 'data', 'schedule.json'));
+  if (!data) return [];
+  return (data.games || []).filter((g) => g.d === dateStr);
 }
 
 function mskDateInfo(offsetDays = 0) {
@@ -108,9 +118,11 @@ function parseMatchAjax(id, payload, homeHint, awayHint, known) {
   const st = d.status || {};
   const played = Boolean(st.is_played);
   const online = Boolean(st.is_online);
-  const started = played || online || hasScore;
+  const stRaw = `${st.short || ''} ${st.descr || ''}`;
+  const inProgressText = /период|перерыв|овертайм|буллит|идёт|идет/i.test(stRaw);
+  const started = played || online || inProgressText || hasScore;
   const finished = played;
-  const live = online && !played;
+  const live = (online || inProgressText) && !played;
   const extra = String(d.extra || '').trim();
   const isOT = /ОТ|OT/i.test(extra);
   const isSO = /Б|БУЛ|SO/i.test(extra);
@@ -300,6 +312,7 @@ const liveCache = {
   fetchedAt: 0,
   links: [],
   linksFetchedAt: 0,
+  idMeta: new Map(),
   changedMap: new Map(),
   inFlight: null,
 };
@@ -358,12 +371,45 @@ async function refreshLiveCache() {
   const todaySched = loadScheduleByDate(today);
   const schedTimeMap = new Map(todaySched.map((g) => [`${g.h}|${g.a}`, g.t]));
   const games = [];
+  const idsToFetch = [];
   let source = 'sportmail';
+  let okCount = 0;
 
   try {
+    const prevLinksAt = liveCache.linksFetchedAt;
     const ids = await getSportmailMatchIds();
+    // Periodically clear non-today/yesterday metadata when links list refreshes
+    if (liveCache.linksFetchedAt !== prevLinksAt) {
+      for (const [id, meta] of liveCache.idMeta.entries()) {
+        if (meta.date !== today && meta.date !== yesterday) {
+          liveCache.idMeta.delete(id);
+        }
+      }
+    }
+    const nowPre = Date.now();
+    const keptYesterday = [];
+    for (const id of ids.slice(0, 36)) {
+      const meta = liveCache.idMeta.get(id);
+      if (!meta || meta.date === today || meta.date === '') {
+        idsToFetch.push(id);
+      } else if (meta.date === yesterday) {
+        const prevG = liveCache.payload.games.find((g) => String(g.id) === String(id));
+        if (meta.finished && prevG && nowPre - (meta.checkedAt || 0) < 5 * 60 * 1000) {
+          keptYesterday.push(prevG);
+        } else {
+          idsToFetch.push(id);
+        }
+      }
+    }
+    // Always include any currently tracked live game IDs even if absent from page HTML
+    for (const g of liveCache.payload.games) {
+      if (g.live && g.id && !idsToFetch.includes(String(g.id))) {
+        idsToFetch.push(String(g.id));
+      }
+    }
+
     const settled = await Promise.allSettled(
-      ids.slice(0, 36).map(async (id) => {
+      idsToFetch.map(async (id) => {
         const aj = await fetchJsonWithTimeout(
           `${SM_BASE}/ajax/hockey-khl/407/match/${id}/?_=${Date.now()}`,
           {
@@ -373,16 +419,19 @@ async function refreshLiveCache() {
             Pragma: 'no-cache',
             Referer: `${SM_BASE}/hockey-khl/407/match/${id}/`,
           },
-          6500
+          5000
         );
-        return parseMatchAjax(id, aj, null, null, known);
+        return { id, rec: parseMatchAjax(id, aj, null, null, known) };
       })
     );
 
     const nowMs = Date.now();
+    games.push(...keptYesterday);
     for (const r of settled) {
-      if (r.status !== 'fulfilled' || !r.value) continue;
-      const g = r.value;
+      if (r.status !== 'fulfilled' || !r.value?.rec) continue;
+      okCount += 1;
+      const { id, rec: g } = r.value;
+      liveCache.idMeta.set(String(id), { date: g.date || '', finished: g.finished, checkedAt: nowMs });
       // Include live games + today's matches + yesterday's matches (so results don't vanish at 00:00 MSK)
       const isToday = g.date === today;
       const isYesterday = g.date === yesterday;
@@ -390,7 +439,7 @@ async function refreshLiveCache() {
         if (schedTimeMap.has(`${g.home}|${g.away}`) && !g.time) {
           g.time = schedTimeMap.get(`${g.home}|${g.away}`);
         }
-        games.push(g);
+        if (!games.some((x) => String(x.id) === String(g.id))) games.push(g);
       } else if (isToday && !g.started && g.time) {
         const startTs = Date.parse(`${g.date}T${g.time}:00+03:00`);
         if (!Number.isNaN(startTs) && nowMs >= startTs && nowMs <= startTs + 4 * 3600 * 1000) {
@@ -402,12 +451,24 @@ async function refreshLiveCache() {
         }
       }
     }
+
+    // Complete transient failure on per-match calls: keep last good cache
+    if (okCount === 0 && idsToFetch.length > 0 && liveCache.payload.games.length > 0) {
+      liveCache.payload = { ...liveCache.payload, source: 'sportmail-stale' };
+      liveCache.fetchedAt = Date.now();
+      return liveCache.payload;
+    }
   } catch (err) {
+    console.warn('[live] sportmail fetch failed:', err?.message || err);
+    if (liveCache.payload.games.length > 0) {
+      liveCache.payload = { ...liveCache.payload, source: 'sportmail-stale' };
+      liveCache.fetchedAt = Date.now();
+      return liveCache.payload;
+    }
     source = 'github-fallback';
-    console.warn('[live] sportmail fetch failed, trying GitHub fallback:', err?.message || err);
     try {
       const gh = await fetchJsonWithTimeout(`${GH_LIVE_URL}?t=${Date.now()}`, {}, 6000);
-      if (Array.isArray(gh?.games)) {
+      if (Array.isArray(gh?.games) && gh.games.length) {
         games.push(...gh.games);
       }
     } catch (ghErr) {
@@ -415,8 +476,13 @@ async function refreshLiveCache() {
     }
   }
 
-  // Track exact changed timestamp per match
+  // Track exact changed timestamp per match & prune entries older than 7 days
   const updatedIso = new Date().toISOString();
+  const pruneCutoff = Date.now() - 7 * 86400 * 1000;
+  for (const [k, v] of liveCache.changedMap.entries()) {
+    const ts = Date.parse(v.at);
+    if (!Number.isNaN(ts) && ts < pruneCutoff) liveCache.changedMap.delete(k);
+  }
   for (const g of games) {
     const key = `${g.date}|${g.home}|${g.away}`;
     const sig = JSON.stringify({
@@ -451,8 +517,9 @@ async function refreshLiveCache() {
 
 async function getLivePayload(force = false) {
   const hasLive = liveCache.payload.games.some((g) => g.live);
-  const ttl = hasLive ? 10_000 : 45_000;
-  if (!force && liveCache.fetchedAt && Date.now() - liveCache.fetchedAt < ttl) {
+  const ttl = hasLive ? 10_000 : 30_000;
+  const age = Date.now() - liveCache.fetchedAt;
+  if (!force && liveCache.fetchedAt && age < ttl) {
     return liveCache.payload;
   }
   if (!liveCache.inFlight) {
@@ -460,51 +527,147 @@ async function getLivePayload(force = false) {
       liveCache.inFlight = null;
     });
   }
+  // Stale-while-revalidate: serve warm cache immediately while refreshing in background
+  if (!force && liveCache.fetchedAt > 0) {
+    return liveCache.payload;
+  }
   return liveCache.inFlight;
 }
 
 const app = express();
+app.disable('x-powered-by');
+
+const GZIP_EXT = {
+  '.html': 'text/html; charset=utf-8',
+  '.json': 'application/json; charset=utf-8',
+  '.js': 'application/javascript; charset=utf-8',
+  '.css': 'text/css; charset=utf-8',
+  '.svg': 'image/svg+xml',
+  '.txt': 'text/plain; charset=utf-8',
+};
+const gzipFileCache = new Map();
+
+function sendJsonFast(req, res, payload, statusCode = 200) {
+  const raw = Buffer.from(JSON.stringify(payload));
+  res.status(statusCode).setHeader('Content-Type', 'application/json; charset=utf-8');
+  if (raw.length >= 1024 && /\bgzip\b/i.test(req.headers['accept-encoding'] || '')) {
+    const gz = zlib.gzipSync(raw, { level: 6 });
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Vary', 'Accept-Encoding');
+    res.setHeader('Content-Length', gz.length);
+    return res.end(gz);
+  }
+  res.setHeader('Content-Length', raw.length);
+  return res.end(raw);
+}
+
+function trySendGzippedStatic(req, res, filePath, cacheControl) {
+  const ext = path.extname(filePath).toLowerCase();
+  const ctype = GZIP_EXT[ext];
+  if (!ctype || !/\bgzip\b/i.test(req.headers['accept-encoding'] || '')) return false;
+  try {
+    const st = fs.statSync(filePath);
+    if (!st.isFile() || st.size < 1024) return false;
+    const etag = `W/"${st.size.toString(16)}-${Math.floor(st.mtimeMs).toString(16)}"`;
+    if (cacheControl) res.setHeader('Cache-Control', cacheControl);
+    res.setHeader('ETag', etag);
+    res.setHeader('Vary', 'Accept-Encoding');
+    if (req.headers['if-none-match'] === etag) {
+      res.status(304).end();
+      return true;
+    }
+    let cached = gzipFileCache.get(filePath);
+    if (!cached || cached.mtimeMs !== st.mtimeMs) {
+      const gz = zlib.gzipSync(fs.readFileSync(filePath), { level: 6 });
+      cached = { mtimeMs: st.mtimeMs, buf: gz };
+      gzipFileCache.set(filePath, cached);
+    }
+    res.setHeader('Content-Type', ctype);
+    res.setHeader('Content-Encoding', 'gzip');
+    res.setHeader('Content-Length', cached.buf.length);
+    if (req.method === 'HEAD') res.end();
+    else res.end(cached.buf);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 app.get('/api/live', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   try {
     const force = req.query.force === '1';
     const payload = await getLivePayload(force);
-    return res.json(payload);
+    return sendJsonFast(req, res, payload, 200);
   } catch (err) {
-    return res.status(502).json({
-      updated: liveCache.payload.updated,
-      source: 'error',
-      games: liveCache.payload.games,
-      error: err?.message || 'Live update failed',
-    });
+    return sendJsonFast(
+      req,
+      res,
+      {
+        updated: liveCache.payload.updated,
+        source: 'error',
+        games: liveCache.payload.games,
+        error: err?.message || 'Live update failed',
+      },
+      502
+    );
   }
 });
 
-app.get('/data/live.json', async (_req, res) => {
+app.get('/data/live.json', async (req, res) => {
   res.setHeader('Cache-Control', 'no-store');
   const liveFile = path.join(SITE_DIR, 'data', 'live.json');
   if (fs.existsSync(liveFile)) {
     try {
       const data = JSON.parse(fs.readFileSync(liveFile, 'utf8'));
       if (Array.isArray(data?.games) && data.games.length) {
-        return res.json(data);
+        return sendJsonFast(req, res, data, 200);
       }
     } catch {
       // fall through to real-time live proxy
     }
   }
   try {
-    return res.json(await getLivePayload(false));
+    return sendJsonFast(req, res, await getLivePayload(false), 200);
   } catch {
-    return res.json({ games: [], updated: null });
+    return sendJsonFast(req, res, { games: [], updated: null }, 200);
   }
+});
+
+// Serve gzipped HTML/JSON/CSS/JS/SVG from memory cache with smart Cache-Control
+app.use((req, res, next) => {
+  if (req.method !== 'GET' && req.method !== 'HEAD') return next();
+  const safePath = path.normalize(req.path).replace(/^(\.\.(\/|\\|$))+/, '');
+  const rel = safePath === '/' ? 'index.html' : safePath.replace(/^\/+/, '');
+  if (rel === 'data/live.json') return next();
+  const full = path.join(SITE_DIR, rel);
+  const relCheck = path.relative(SITE_DIR, full);
+  if (relCheck.startsWith('..') || path.isAbsolute(relCheck)) return next();
+  const cc =
+    rel === 'index.html'
+      ? 'no-cache'
+      : rel.startsWith('data/')
+        ? 'public, max-age=60, stale-while-revalidate=300'
+        : rel.startsWith('img/') || rel.startsWith('logos/')
+          ? 'public, max-age=604800'
+          : 'public, max-age=3600';
+  if (trySendGzippedStatic(req, res, full, cc)) return;
+  next();
 });
 
 app.use(
   express.static(SITE_DIR, {
     index: 'index.html',
     extensions: ['html'],
+    setHeaders(res, filePath) {
+      const rel = path.relative(SITE_DIR, filePath).replace(/\\/g, '/');
+      if (rel === 'index.html') res.setHeader('Cache-Control', 'no-cache');
+      else if (rel.startsWith('img/') || rel.startsWith('logos/')) {
+        res.setHeader('Cache-Control', 'public, max-age=604800');
+      } else if (rel.startsWith('data/')) {
+        res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+      }
+    },
   })
 );
 
@@ -512,9 +675,17 @@ app.use((req, res) => {
   if (req.path.includes('.')) {
     return res.status(404).end();
   }
-  return res.sendFile(path.join(SITE_DIR, 'index.html'));
+  const indexPath = path.join(SITE_DIR, 'index.html');
+  if (trySendGzippedStatic(req, res, indexPath, 'no-cache')) return;
+  return res.sendFile(indexPath);
+});
+
+process.on('unhandledRejection', (err) => {
+  console.warn('[server] unhandledRejection:', err?.message || err);
 });
 
 app.listen(PORT, HOST, () => {
   console.log(`KHL Stats server running at http://${HOST}:${PORT}`);
+  // Warm live cache right away so the first client gets instant live scores
+  getLivePayload(true).catch(() => {});
 });

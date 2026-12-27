@@ -1923,7 +1923,7 @@ tr.fav-row td:first-child { box-shadow: inset 3px 0 0 var(--fav); }
 <script>
 // ───────── State & Helpers ─────────
 const $ = s => document.querySelector(s);
-const esc = s => String(s ?? '').replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let M = [], T = [], PG = [], S = [], GOALS = null, ARCHIVE = null, gReq = false;
 let LV = { games: [], updated: null, ok: false, sig: '', source: '', loading: false, error: null };
 let lvAt = 0;
@@ -2073,7 +2073,17 @@ const dObj = d => new Date(d + 'T00:00:00');
 const WD = d => dObj(d).toLocaleDateString('ru-RU', { weekday: 'short' });
 const dm = d => d.slice(8) + '.' + d.slice(5, 7);
 const MON = ['Январь','Февраль','Март','Апрель','Май','Июнь','Июль','Август','Сентябрь','Октябрь','Ноябрь','Декабрь'];
-const season = () => M.reduce((s, m) => m.season > s ? m.season : s, '');
+let CUR_SEASON = '', MATCH_MAP = null, PG_SORTED = [], SEL_CACHE = new Map(), FX_CACHE = new Map(), RK_CACHE = new Map(), AGG_CACHE = new Map();
+function invalidateDataCaches() {
+  CUR_SEASON = M.reduce((s, m) => m.season > s ? m.season : s, '');
+  MATCH_MAP = new Map(M.map(m => [matchKey(m), m]));
+  PG_SORTED = PG.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.id || 0) - (b.id || 0));
+  SEL_CACHE.clear();
+  FX_CACHE.clear();
+  RK_CACHE.clear();
+  AGG_CACHE.clear();
+}
+const season = () => CUR_SEASON || M.reduce((s, m) => m.season > s ? m.season : s, '');
 const seasonOf = d => { const y = +d.slice(0, 4), st = +d.slice(5, 7) >= 7 ? y : y - 1; return st + '/' + String((st + 1) % 100).padStart(2, '0'); };
 const matchKey = m => `${m.date}|${m.home}|${m.away}`;
 const clk = iso => iso ? new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '–';
@@ -2350,12 +2360,23 @@ function getTeamExtraMap() {
 }
 
 function sel(t, n, v, s) {
-  let ms = M.filter(m => (m.home === t || m.away === t) && (!s || m.season === s));
+  if (n !== 'm') {
+    const ck = `${t}|${n || ''}|${v || 'all'}|${s || ''}`;
+    const hit = SEL_CACHE.get(ck);
+    if (hit) return hit;
+    let ms = M.filter(m => (m.home === t || m.away === t) && (!s || m.season === s));
+    if (v === 'home') ms = ms.filter(m => m.home === t);
+    if (v === 'away') ms = ms.filter(m => m.away === t);
+    ms.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
+    if (n) ms = ms.slice(-n);
+    const out = ms.map(m => pov(m, t));
+    SEL_CACHE.set(ck, out);
+    return out;
+  }
+  let ms = M.filter(m => (m.home === t || m.away === t) && (!s || m.season === s) && hasSelKey(m));
   if (v === 'home') ms = ms.filter(m => m.home === t);
   if (v === 'away') ms = ms.filter(m => m.away === t);
   ms.sort((a, b) => a.date < b.date ? -1 : a.date > b.date ? 1 : 0);
-  if (n === 'm') ms = ms.filter(m => hasSelKey(m));
-  else if (n) ms = ms.slice(-n);
   return ms.map(m => pov(m, t));
 }
 
@@ -2612,12 +2633,15 @@ function standings(ts, s) {
 
 function teamStandingsMap() {
   const s = season();
+  const hit = RK_CACHE.get(s);
+  if (hit) return hit;
   const map = new Map();
   for (const cf of ['w', 'e']) {
     standings(T.filter(t => confOf(t) === cf), s).forEach((o, i) => {
       map.set(o.t, { rank: i + 1, conf: cf, pts: o.pts, gp: o.gp });
     });
   }
+  RK_CACHE.set(s, map);
   return map;
 }
 
@@ -2719,13 +2743,18 @@ async function loadLive(force = false) {
   const btn = $('#btn-live');
   if (btn) btn.classList.add('spin');
 
+  const ctrl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const to = ctrl ? setTimeout(() => ctrl.abort(), 10000) : null;
   try {
     const url = LIVE_URL + (LIVE_URL.includes('?') ? '&' : '?') + (force ? 'force=1&' : '') + 't=' + Date.now();
-    const r = await fetch(url, { cache: 'no-store' });
+    const r = await fetch(url, { cache: 'no-store', ...(ctrl ? { signal: ctrl.signal } : {}) });
     if (!r.ok) throw new Error('HTTP ' + r.status);
     const d = await r.json();
-    const games = Array.isArray(d?.games) ? d.games : [];
-    const sig = JSON.stringify(games.map(g => [g.id, g.score, g.status, g.live, g.finished, g.periods, g.events?.length || 0, g.stats]));
+    const rawGames = Array.isArray(d?.games) ? d.games : [];
+    const games = (!rawGames.length && d?.source === 'github-fallback' && LV.games.some(g => g.live && g.date === todayS()))
+      ? LV.games
+      : rawGames;
+    const sig = JSON.stringify(games.map(g => [g.id, g.score, g.status, g.live, g.finished, g.nodata, g.periods, g.events?.length || 0, g.stats]));
     const changed = sig !== LV.sig || !LV.ok;
     LV = {
       games,
@@ -2737,14 +2766,17 @@ async function loadLive(force = false) {
       error: null,
     };
     updateLiveFooter();
-    if (changed || force) {
+    const curV = P().view || 'list';
+    const liveRelevant = !curV || ['list', 'live', 'preview', 'cal', 'team'].includes(curV);
+    if (force || (changed && liveRelevant)) {
       render(true); // background refresh mode: preserve scroll, open accordions & input focus
     }
   } catch (err) {
     LV.loading = false;
-    LV.error = err?.message || 'Ошибка связи';
+    LV.error = err?.name === 'AbortError' ? 'Тайм-аут' : (err?.message || 'Ошибка связи');
     updateLiveFooter();
   } finally {
+    if (to) clearTimeout(to);
     if (btn) btn.classList.remove('spin');
   }
 }
@@ -2769,7 +2801,7 @@ const inPlay = f => {
   const g = liveOf(f.h, f.a, f.d);
   if (g) return !!g.live;
   const s = startMs(f), n = Date.now();
-  return !Number.isNaN(s) && n >= s && n <= s + (LV.ok ? 30 * 60000 : 3 * 3600000);
+  return !Number.isNaN(s) && n >= s && n <= s + (LV.ok && LV.games.length ? 30 * 60000 : 3.5 * 3600000);
 };
 const liveHref = f => {
   const g = liveOf(f.h, f.a, f.d);
@@ -2779,7 +2811,10 @@ const previewHref = f => `#view=preview&h=${encodeURIComponent(f.h)}&a=${encodeU
 
 // ───────── Fixtures Builder ─────────
 function fixtures() {
-  const s = season(), map = new Map(), hist = new Map();
+  const s = season();
+  const hit = FX_CACHE.get(s);
+  if (hit) return hit;
+  const map = new Map(), hist = new Map();
   for (const m of M) {
     if (m.season !== s) continue;
     map.set(matchKey(m), { d: m.date, h: m.home, a: m.away, m, t: m.time });
@@ -2794,7 +2829,9 @@ function fixtures() {
     if (seasonOf(g.d) !== s || near(g.h + '|' + g.a, g.d)) continue;
     map.set(k, { d: g.d, h: g.h, a: g.a, t: g.t });
   }
-  return [...map.values()].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.t || '').localeCompare(b.t || ''));
+  const out = [...map.values()].sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.t || '').localeCompare(b.t || ''));
+  FX_CACHE.set(s, out);
+  return out;
 }
 
 // ───────── Wikipedia Logo Loader Fallback ─────────
@@ -2848,25 +2885,31 @@ async function wikiLogos() {
 // ───────── Player Aggregation Engine (ALL 22 columns + PP/SH/GWG from goals.json!) ─────────
 function aggregatePlayers({ team = '', conf = 'all', win = 's', venue = 'all', customSet = null } = {}) {
   const s = season();
-  // Filter PG games by season/venue/window
+  const cacheKey = (!customSet && win !== 'm') ? `${s}|${team}|${conf}|${win}|${venue}` : '';
+  if (cacheKey) {
+    const cached = AGG_CACHE.get(cacheKey);
+    if (cached) return cached;
+  }
+  // Filter pre-sorted PG games by season/venue/window
   const teamGamesMap = new Map();
-  let gs = PG.filter(x => seasonOf(x.d) === s);
-  gs.sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.id || 0) - (b.id || 0));
+  const src = PG_SORTED.length === PG.length ? PG_SORTED : PG.slice().sort((a, b) => a.d < b.d ? -1 : a.d > b.d ? 1 : (a.id || 0) - (b.id || 0));
+  let gs = src.filter(x => seasonOf(x.d) === s);
 
   const n = nWin(win);
   if (customSet && win === 'm') {
     gs = gs.filter(x => customSet.has(`${x.d}|${x.h}|${x.a}`) || customSet.has(x.d));
   } else if (n && n !== 'm') {
     // Per-team last N games so every club gets its own last N matches!
-    for (const t of T) {
+    const teamsTarget = team ? [team] : T;
+    for (const t of teamsTarget) {
       let tms = gs.filter(x => (x.h === t || x.a === t) && (venue === 'all' || (venue === 'home' ? x.h === t : x.a === t)));
-      tms = tms.slice(-n);
+      if (tms.length > n) tms = tms.slice(-n);
       teamGamesMap.set(t, new Set(tms.map(x => `${x.d}|${x.h}|${x.a}`)));
     }
   }
 
-  // Match result lookup for goalie wins
-  const mMap = new Map(M.map(m => [matchKey(m), m]));
+  // Reuse cached match result lookup for goalie wins
+  const mMap = MATCH_MAP || new Map(M.map(m => [matchKey(m), m]));
 
   const A = new Map();
   for (const g of gs) {
@@ -2946,7 +2989,9 @@ function aggregatePlayers({ team = '', conf = 'all', win = 's', venue = 'all', c
     o.xga = o.pos === 'в' && o.sa ? o.sa * LG_BASE.svFailRate : null;
     o.gsax = o.xga != null ? o.xga - o.ga : null;
   }
-  return [...A.values()];
+  const resArr = [...A.values()];
+  if (cacheKey) AGG_CACHE.set(cacheKey, resArr);
+  return resArr;
 }
 
 const PL_SK_CATS = [
@@ -3998,7 +4043,10 @@ function vArchivePlayers(sn, p) {
 
 function vPlayers(p) {
   const curSn = season();
-  if (p.sn && p.sn !== curSn && ARCHIVE?.seasons?.[p.sn]) return vArchivePlayers(p.sn, p);
+  if (p.sn && p.sn !== curSn) {
+    if (!ARCHIVE) return `<h1 class="page-title">Лидеры и игроки</h1><div class="panel empty" style="margin-top:14px">Загрузка архива…</div>`;
+    if (ARCHIVE.seasons?.[p.sn]) return vArchivePlayers(p.sn, p);
+  }
   if (!PG.length) return `<h1 class="page-title">Статистика игроков</h1><div class="panel empty" style="margin-top:14px">Загрузка базы игроков…</div>`;
   const pos = ['all', 'f', 'd', 'g'].includes(p.pos) ? p.pos : 'all';
   const cf = ['w', 'e'].includes(p.conf) ? p.conf : 'all';
@@ -5071,7 +5119,8 @@ function pairCmpBars(home, away, sa, sb) {
 }
 
 function vPreview(p) {
-  const home = p.h, away = p.a, d = p.d || '', tm = p.t || '';
+  const home = p.h, away = p.a, d = p.d || '';
+  const tm = p.t || (d ? (S.find(g => g.d === d && g.h === home && g.a === away)?.t || '') : '');
   const back = `<a class="btn sm" href="#" data-back style="margin-bottom:14px">${ICO.back}Назад</a>`;
   if (!home || !away || !T.includes(home) || !T.includes(away)) {
     return back + '<div class="panel empty">Матч не найден.</div>';
@@ -5081,6 +5130,8 @@ function vPreview(p) {
   if (doneM) return vMatch({ d: doneM.date, h: doneM.home, a: doneM.away });
   const liveG = liveOf(home, away, d);
   if (liveG && (liveG.live || liveG.finished)) return vLive({ id: liveG.id });
+  const startTs = d && tm ? Date.parse(`${d}T${tm}:00+03:00`) : NaN;
+  const livePending = !Number.isNaN(startTs) && Date.now() >= startTs && Date.now() <= startTs + 4 * 3600 * 1000;
 
   const s = season();
   const td = todayS();
@@ -5141,9 +5192,9 @@ function vPreview(p) {
         ${formStrip(allH)}
       </a>
       <div>
-        <div class="sb-score" style="font-size:38px">VS</div>
-        <div class="sb-status">${esc(dateLbl)}${tm ? ' · ' + esc(tm) + ' МСК' : ''}</div>
-        <div class="sb-periods">Превью матча</div>
+        <div class="sb-score" style="font-size:${livePending ? '34px' : '38px'}">${livePending ? '–:–' : 'VS'}</div>
+        <div class="sb-status">${livePending ? `<span class="live-txt"><span class="live-dot"></span>Идёт матч · загрузка счёта</span>` : `${esc(dateLbl)}${tm ? ' · ' + esc(tm) + ' МСК' : ''}`}</div>
+        <div class="sb-periods">${livePending ? 'Начало ' + esc(tm) + ' МСК' : 'Превью матча'}</div>
       </div>
       <a class="sb-team" ${go({ view: 'team', t: away, venue: 'all', win: 's', tab: '' }, {})} href="#">
         ${cr(away, 62)}<b>${esc(away)}</b>
@@ -5151,6 +5202,7 @@ function vPreview(p) {
         ${formStrip(allA)}
       </a>
     </div>
+    ${livePending ? `<div class="live-bar"><span>${LV.error ? 'Ошибка обновления: ' + esc(LV.error) : 'Подключение к live-трансляции…'}</span><button type="button" class="btn sm" data-lvr>Обновить</button></div>` : ''}
 
     ${winProbCard(home, away, d)}
 
@@ -5281,8 +5333,11 @@ function render(isBg = false) {
   const pkqVal = pkqEl ? pkqEl.value : '';
   const winnEl = isBg ? $('[data-winn]') : null;
   const winnVal = winnEl ? winnEl.value : '';
-  const activeId = isBg ? document.activeElement?.id : null;
-  const activeSel = isBg && document.activeElement?.dataset?.plq !== undefined ? 'plq' : isBg && document.activeElement?.dataset?.pkq !== undefined ? 'pkq' : isBg && document.activeElement?.dataset?.winn !== undefined ? 'winn' : null;
+  const activeEl = isBg ? document.activeElement : null;
+  const activeId = activeEl?.id || null;
+  const activeSel = activeEl?.dataset?.plq !== undefined ? 'plq' : activeEl?.dataset?.pkq !== undefined ? 'pkq' : activeEl?.dataset?.winn !== undefined ? 'winn' : null;
+  const selStart = activeEl && typeof activeEl.selectionStart === 'number' ? activeEl.selectionStart : null;
+  const selEnd = activeEl && typeof activeEl.selectionEnd === 'number' ? activeEl.selectionEnd : null;
 
   el.innerHTML =
     p.view === 'team' ? vTeam(p)
@@ -5304,15 +5359,22 @@ function render(isBg = false) {
     if (qVal && $('#q')) {
       $('#q').value = qVal;
       const lv = qVal.toLowerCase();
-      el.querySelectorAll('#tg button').forEach(b => b.hidden = !b.textContent.toLowerCase().includes(lv));
+      el.querySelectorAll('#tg .club-tile-wrap, #tg > button').forEach(b => b.hidden = !b.textContent.toLowerCase().includes(lv));
     }
     if (plqVal && $('[data-plq]')) $('[data-plq]').value = plqVal;
     if (pkqVal && $('[data-pkq]')) $('[data-pkq]').value = pkqVal;
     if (winnVal && $('[data-winn]')) $('[data-winn]').value = winnVal;
-    if (activeId && document.getElementById(activeId)) document.getElementById(activeId).focus();
-    if (activeSel === 'plq' && $('[data-plq]')) $('[data-plq]').focus();
-    if (activeSel === 'pkq' && $('[data-pkq]')) $('[data-pkq]').focus();
-    if (activeSel === 'winn' && $('[data-winn]')) $('[data-winn]').focus();
+    const refocused = activeId ? document.getElementById(activeId)
+      : activeSel === 'plq' ? $('[data-plq]')
+      : activeSel === 'pkq' ? $('[data-pkq]')
+      : activeSel === 'winn' ? $('[data-winn]')
+      : null;
+    if (refocused) {
+      refocused.focus();
+      if (selStart != null && selEnd != null && typeof refocused.setSelectionRange === 'function') {
+        try { refocused.setSelectionRange(selStart, selEnd); } catch (e) {}
+      }
+    }
     const sbTrackNext = document.getElementById('sb-track');
     if (sbTrackNext && sbScrollL) sbTrackNext.scrollLeft = sbScrollL;
     window.scrollTo({ top: scrollY, behavior: 'instant' });
@@ -5404,17 +5466,28 @@ document.addEventListener('click', e => {
   }
   if (e.target.closest('[data-back]')) {
     e.preventDefault();
-    history.length > 1 ? history.back() : (location.hash = '');
+    if (window._inAppNav > 0) {
+      window._inAppNav--;
+      window._goingBack = true;
+      history.back();
+    } else {
+      location.hash = '';
+    }
     return;
   }
   const b = e.target.closest('[data-go]');
   if (!b) return;
   e.preventDefault();
+  clearTimeout(searchTimer);
   const q = new URLSearchParams(b.dataset.go), cur = P(), n = {};
-  if (!q.has('view')) n.view = cur.view || '';
   for (const [k, v] of q) n[k] = v;
-  if (!q.has('view') && cur.view === 'team' && !q.has('t')) n.t = cur.t;
-  location.hash = new URLSearchParams({ ...cur, ...n }).toString();
+  if (q.has('view') && q.get('view') !== (cur.view || '')) {
+    location.hash = new URLSearchParams(n).toString();
+  } else {
+    if (!q.has('view')) n.view = cur.view || '';
+    if (!q.has('view') && cur.view === 'team' && !q.has('t')) n.t = cur.t;
+    location.hash = new URLSearchParams({ ...cur, ...n }).toString();
+  }
 });
 
 document.addEventListener('change', e => {
@@ -5469,7 +5542,14 @@ document.addEventListener('input', e => {
   }
 });
 
-window.addEventListener('hashchange', () => render(false));
+window._inAppNav = 0;
+window._goingBack = false;
+window.addEventListener('hashchange', () => {
+  clearTimeout(searchTimer);
+  if (window._goingBack) { window._goingBack = false; }
+  else { window._inAppNav = (window._inAppNav || 0) + 1; }
+  render(false);
+});
 
 // Smart live timer: polls every 15s during live games or on live page, 45s otherwise
 setInterval(() => {
@@ -5481,7 +5561,11 @@ setInterval(() => {
   if (age >= (act ? 15000 : 45000)) loadLive(false);
 }, 1000);
 
-// ───────── Boot ─────────
+// ───────── Boot (start ALL data fetches in parallel, paint immediately!) ─────────
+const pPlayers = fetch('data/players.json').then(r => r.ok ? r.json() : null).catch(() => null);
+const pGoals = fetch('data/goals.json').then(r => r.ok ? r.json() : null).catch(() => null);
+const pArchive = fetch('data/archive.json').then(r => r.ok ? r.json() : null).catch(() => null);
+
 Promise.all([
   fetch('data/matches.json', { cache: 'no-cache' }).then(r => r.json()),
   fetch('logos/list.json').then(r => r.ok ? r.json() : {}).catch(() => ({})),
@@ -5494,21 +5578,19 @@ Promise.all([
   if (md.updated) {
     $('#upd').textContent = 'Протоколы обновлены: ' + new Date(md.updated).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
   }
+  invalidateDataCaches();
   buildLeagueBaseline();
   syncFavHeader();
   render(false);
   loadLive(false);
   wikiLogos().catch(() => {});
 
-  // Load rich datasets & 10-season archive in parallel right after initial paint
-  Promise.all([
-    fetch('data/players.json').then(r => r.ok ? r.json() : null).catch(() => null),
-    fetch('data/goals.json').then(r => r.ok ? r.json() : null).catch(() => null),
-    fetch('data/archive.json').then(r => r.ok ? r.json() : null).catch(() => null),
-  ]).then(([pd, gd, ar]) => {
+  // Attach rich datasets & 10-season archive as soon as parallel downloads finish
+  Promise.all([pPlayers, pGoals, pArchive]).then(([pd, gd, ar]) => {
     if (pd) { PG = pd.games || []; TEAM_PG_MAP = null; }
     if (gd) { GOALS = gd.games || {}; buildGoalsIndex(); }
     if (ar) { ARCHIVE = ar; }
+    invalidateDataCaches();
     buildLeagueBaseline();
     render(true);
   });
