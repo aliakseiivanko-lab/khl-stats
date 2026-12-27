@@ -3335,7 +3335,6 @@ function pickHeroMatch(rkMap) {
 function heroBanner(rkMap) {
   const sn = season();
   const h = pickHeroMatch(rkMap);
-  const sAll = h ? [calc(sel(h.home, null, 'all', sn)), calc(sel(h.away, null, 'all', sn))] : [null, null];
 
   const clubMeta = t => {
     const r = rkMap.get(t);
@@ -3353,10 +3352,6 @@ function heroBanner(rkMap) {
     const mid = h.kind === 'up'
       ? `<div class="hero-vs">VS</div>${h.time ? `<div class="hero-sub">${esc(h.time)} МСК</div>` : ''}`
       : `<div class="hero-score">${h.nodata ? '– : –' : `${h.score[0]} : ${h.score[1]}`}</div>${h.periods && h.periods.length ? `<div class="hero-sub">${esc(h.periods.join(' · '))}</div>` : ''}`;
-
-    const xgLine = (sAll[0]?.xg_pct != null && sAll[1]?.xg_pct != null)
-      ? `Ожидаемые голы: ${esc(h.home)} <b>${f(sAll[0].xg_pct, 1)}%</b> xG% · ${esc(h.away)} <b>${f(sAll[1].xg_pct, 1)}%</b> xG%`
-      : `Сезон КХЛ ${esc(sn)} · статистика команд и протоколы`;
 
     mainHtml = `
       <div class="hero-main">
@@ -3378,8 +3373,7 @@ function heroBanner(rkMap) {
             </span>
           </a>
         </div>
-        <div class="hero-foot">
-          <div class="hero-stats-line">${xgLine}</div>
+        <div class="hero-foot" style="justify-content:flex-start">
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <a class="hero-cta" href="${h.href}">${h.cta}</a>
             <a class="hero-cta ghost" href="#view=league&grp=adv&cat=gsax&venue=all&win=s">xG и аналитика</a>
