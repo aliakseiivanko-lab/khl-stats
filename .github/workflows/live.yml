@@ -19,6 +19,8 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with: { python-version: "3.12" }
+      - name: Установить pypdf (для живой статистики из PDF КХЛ)
+        run: pip install --quiet pypdf
       - name: Живая статистика
         run: python scripts/live.py
         env:

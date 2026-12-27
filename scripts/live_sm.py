@@ -117,7 +117,7 @@ def _parse_tabs(tabs: list, home: str, away: str):
     for tab in tabs or []:
         if not isinstance(tab, dict):
             continue
-        items = (tab.get("content") or {}).get("items") or []
+        items = (tab.get("content") or {}).get("items") or (tab.get("data") or {}).get("tables") or []
         for block in items:
             if not isinstance(block, dict):
                 continue

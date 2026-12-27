@@ -360,8 +360,8 @@ def _parse_text_core(text: str, partial: bool = False):
         n = [int(x) for x in m.group(1).split()]
         rec["shg"] = [n[3], n[7]]                        # голы, забитые в меньшинстве
 
-    m = re.search(r"КОМАНДНЫЕ ПОКАЗАТЕЛИ.*?(\d+)\s+(\d+)\s+\d+:\d+\s+(\d+)\s+(\d+)\s+(\d+)\s+"
-                  r"(\d+)\s+(\d+)\s+\d+:\d+\s+(\d+)\s+(\d+)\s+(\d+)", t, re.S)
+    m = re.search(r"КОМАНДНЫЕ ПОКАЗАТЕЛИ.*?(\d+)\s+(\d+)\s+(?:\d+:\d+\s+)?(\d+)\s+(\d+)\s+(\d+)\s+"
+                  r"(\d+)\s+(\d+)\s+(?:\d+:\d+\s+)?(\d+)\s+(\d+)\s+(\d+)", t, re.S)
     if m:
         g = [int(x) for x in m.groups()]
         rec["blk"] = [g[0], g[5]]                        # БлБ — блокированные броски

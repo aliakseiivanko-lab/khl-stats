@@ -350,24 +350,27 @@ button, select, input { font: inherit; color: var(--text); }
   right: 0;
   bottom: 0;
   z-index: 50;
-  height: 54px;
+  min-height: 58px;
   background: var(--nav-bg);
   border-top: 1px solid var(--nav-border);
-  padding: 2px 4px env(safe-area-inset-bottom, 0px);
+  padding: 6px 4px calc(6px + env(safe-area-inset-bottom, 0px));
 }
 .botnav a {
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 2px;
+  gap: 3px;
+  min-height: 44px;
   color: var(--nav-text);
   text-decoration: none;
   font-size: 10px;
+  line-height: 1.15;
   font-weight: 600;
   transition: color 0.14s ease;
 }
-.botnav a svg { width: 18px; height: 18px; }
+.botnav a svg { width: 22px; height: 22px; flex-shrink: 0; }
+.botnav a span { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .botnav a.on { color: #fff; }
 .botnav a.on svg { color: var(--accent); }
 
@@ -474,13 +477,13 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
   -webkit-overflow-scrolling: touch;
 }
 
-/* ─── Broadcast Hero (Arena Photograph + Real Matchup + Pulse Rail) ─── */
+/* ─── Broadcast Hero (Arena Photograph + Real Matchup) ─── */
 .hero-banner {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 330px;
+  grid-template-columns: minmax(0, 1fr);
   gap: 0;
-  min-height: 318px;
+  min-height: 256px;
   border-radius: var(--radius-lg);
   overflow: hidden;
   border: 1px solid rgba(9, 17, 30, 0.25);
@@ -508,7 +511,7 @@ h1, h2, h3 { margin: 0; text-wrap: balance; }
 .hero-main {
   position: relative;
   z-index: 2;
-  padding: 28px 34px;
+  padding: 28px 40px;
   display: flex;
   flex-direction: column;
   justify-content: space-between;
@@ -1288,8 +1291,8 @@ tr.playoff-cut td { border-bottom: 2px dashed var(--accent); }
 .cmp-wrap { padding: 16px 22px; }
 .cmp-lbl { text-align: center; font-size: 12px; color: var(--muted); font-weight: 600; margin: 12px 0 5px; }
 .cmp-lbl:first-child { margin-top: 2px; }
-.cmp-row { display: grid; grid-template-columns: 64px 1fr 64px; align-items: center; gap: 12px; }
-.cmp-row b { font: 700 13.5px/1 var(--mono); }
+.cmp-row { display: grid; grid-template-columns: 88px 1fr 88px; align-items: center; gap: 12px; }
+.cmp-row b { font: 700 13.5px/1 var(--mono); white-space: nowrap; }
 .cmp-row b:last-child { text-align: right; }
 .cmp-bar { display: flex; gap: 3px; height: 8px; }
 .cmp-bar i { display: block; height: 100%; border-radius: 2px; min-width: 3px; transition: flex 0.35s ease; }
@@ -1541,6 +1544,13 @@ details.g-item summary:hover { background: var(--surface-hover); }
 .leader-name { font-size: 13.5px; font-weight: 700; margin-top: 2px; }
 .leader-stat { font: 700 24px/1 var(--disp); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; }
 .leader-sub { font-size: 11px; color: var(--muted); text-align: right; margin-top: 3px; }
+.pv-leader-grp { font-size: 10.5px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); padding: 9px 14px 4px; border-top: 1px solid var(--border); background: var(--surface-hover); }
+.pv-leader-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 9px 14px; text-decoration: none; border-top: 1px solid var(--border); transition: background 0.12s ease; }
+.pv-leader-row:hover { background: var(--surface-hover); }
+.pv-leader-tag { display: inline-block; font-size: 11px; color: var(--muted); font-weight: 600; margin-bottom: 1px; }
+.pv-leader-name { font-size: 13.5px; font-weight: 700; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-leader-val { font: 700 18px/1 var(--disp); color: var(--text); text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.pv-leader-meta { font-size: 11px; color: var(--muted); text-align: right; margin-top: 2px; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
 /* ─── Comparison Team Selector ─── */
 .vs-selectors { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; margin-bottom: 14px; }
@@ -1792,12 +1802,12 @@ tr.fav-row td:first-child { box-shadow: inset 3px 0 0 var(--fav); }
   .brand { font-size: 18px; }
   .topnav { display: none; }
   .botnav { display: grid; grid-template-columns: repeat(6, 1fr); }
-  .botnav a { font-size: 9.5px; padding: 6px 2px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .botnav a { font-size: 10px; padding: 4px 2px; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
   .win-n { width: 48px; font-size: 11.5px; }
-  .shell { padding: 14px 12px 76px; }
-  .shell.is-home { padding: 0 0 76px; }
+  .shell { padding: 14px 12px calc(80px + env(safe-area-inset-bottom, 0px)); }
+  .shell.is-home { padding: 0 0 calc(80px + env(safe-area-inset-bottom, 0px)); }
   .home-body { padding: 14px 12px 0; }
-  .footer-meta { padding: 14px 12px 78px; }
+  .footer-meta { padding: 14px 12px calc(82px + env(safe-area-inset-bottom, 0px)); }
   .sb-cap { min-width: auto; padding: 8px 10px 8px 12px; }
   .sb-arrow { display: none; }
   .tk-cell { min-width: 158px; padding: 8px 11px; }
@@ -1828,7 +1838,7 @@ tr.fav-row td:first-child { box-shadow: inset 3px 0 0 var(--fav); }
   .btn { min-height: 40px; }
   .seg button { min-height: 36px; padding: 6px 10px; font-size: 12.5px; }
   .subtabs button { padding: 10px 12px; font-size: 13px; }
-  .cmp-row { grid-template-columns: 52px 1fr 52px; gap: 8px; }
+  .cmp-row { grid-template-columns: 74px 1fr 74px; gap: 8px; }
   .cmp-wrap { padding: 14px; }
   details.filter-fold summary { display: flex; }
   details.filter-fold .filter-fold-body { margin-top: 8px; padding: 12px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-md); }
@@ -1925,6 +1935,8 @@ tr.fav-row td:first-child { box-shadow: inset 3px 0 0 var(--fav); }
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 let M = [], T = [], PG = [], S = [], GOALS = null, ARCHIVE = null, gReq = false;
+const LIVE_CACHE_KEY = 'khl_live_cache_v1';
+const LIVE_STAT_KEYS = ['sog', 'fo', 'fo_all', 'pen', 'pim', 'pp_goals', 'pp_opps', 'shg', 'blk', 'hit'];
 let LV = { games: [], updated: null, ok: false, sig: '', source: '', loading: false, error: null };
 let lvAt = 0;
 
@@ -2069,6 +2081,7 @@ const todayS = () => {
   const d = new Date(Date.now() + 3 * 3600 * 1000);
   return d.toISOString().slice(0, 10);
 };
+const tomorrowS = () => new Date(Date.now() + 3 * 3600 * 1000 + 86400 * 1000).toISOString().slice(0, 10);
 const dObj = d => new Date(d + 'T00:00:00');
 const WD = d => dObj(d).toLocaleDateString('ru-RU', { weekday: 'short' });
 const dm = d => d.slice(8) + '.' + d.slice(5, 7);
@@ -2548,7 +2561,7 @@ const SECT = [
     ['Реализация выше ожиданий (GF−xGF)', s => s.gf_above_tot == null ? '–' : sg(s.gf_above_tot, 1)],
     ['Доля ожидаемых голов (xG%)', s => s.xg_pct == null ? '–' : f(s.xg_pct, 1) + '%'],
     ['Ожидаемые очки (xPts)', s => s.xpts == null ? '–' : `${f(s.xpts, 1)} (разн. ${sg(s.pts_luck, 1)})`],
-    ['Corsi (CF%) — все попытки', s => s.cf_pct == null ? '–' : f(s.cf_pct, 1) + '%'],
+    ['Доля всех бросков (в створ, мимо и блок.)', s => s.cf_pct == null ? '–' : f(s.cf_pct, 1) + '%'],
     ['Fenwick (FF%) — неблокированные', s => s.ff_pct == null ? '–' : f(s.ff_pct, 1) + '%'],
     ['PDO (реал.% + сейв% без ПВ)', s => s.pdo == null ? '–' : f(s.pdo, 1)],
     ['Шайбы в пустые ворота (З / П)', s => `${s.enF} / ${s.enA}`],
@@ -2670,8 +2683,8 @@ const CATS = [
     ['Очки', s => s.pts], ['xPts', s => f(s.xpts, 1)],
     ['Разница', s => s.pts_luck == null ? '–' : `<span class="${s.pts_luck >= 0 ? 'win-val' : 'loss-val'}">${sg(s.pts_luck, 1)}</span>`],
   ], s => s.xpts, 1, 0],
-  ['cf', 'adv', 'Corsi (CF%)', 'Контроль попыток бросков (Corsi CF%)', [
-    ['CF/м', s => f(s.cf_pg, 1)], ['CA/м', s => f(s.ca_pg, 1)], ['CF%', s => s.cf_pct == null ? '–' : f(s.cf_pct, 1) + '%'],
+  ['cf', 'adv', 'Доля бросков', 'Доля всех бросков команды: в створ, мимо ворот и заблокированных (выше 50% — бросает чаще соперника)', [
+    ['Свои/м', s => f(s.cf_pg, 1)], ['Чужие/м', s => f(s.ca_pg, 1)], ['Доля%', s => s.cf_pct == null ? '–' : f(s.cf_pct, 1) + '%'],
   ], s => s.cf_pct, 1, 0],
   ['ff', 'adv', 'Fenwick (FF%)', 'Неблокированные попытки бросков (Fenwick FF%)', [
     ['FF/м', s => f(s.ff_pg, 1)], ['FA/м', s => f(s.fa_pg, 1)], ['FF%', s => s.ff_pct == null ? '–' : f(s.ff_pct, 1) + '%'],
@@ -2736,6 +2749,46 @@ const LIVE_URL = REPO
   ? `https://raw.githubusercontent.com/${REPO.o}/${REPO.r}/live/live.json`
   : '/api/live';
 
+function liveGamesSig(games) {
+  return JSON.stringify(games.map(g => [
+    g.id, g.score, g.status, g.live, g.finished, g.nodata, g.periods,
+    g.events?.length || 0, g.sog, g.fo, g.fo_all, g.pen, g.pim, g.blk, g.hit,
+    g.pp_goals, g.pp_opps, g.shg, g.stats,
+  ]));
+}
+function hydrateLiveCache() {
+  try {
+    const raw = localStorage.getItem(LIVE_CACHE_KEY);
+    if (!raw) return;
+    const c = JSON.parse(raw);
+    const ts = c?.updated ? Date.parse(c.updated) : 0;
+    if (!ts || Date.now() - ts > 15 * 60 * 1000 || !Array.isArray(c?.games) || !c.games.length) return;
+    const td = todayS();
+    const games = c.games.filter(g => g && (g.live || !g.date || g.date >= td));
+    if (!games.length) return;
+    LV = {
+      games,
+      updated: c.updated,
+      source: c.source || 'cache',
+      ok: true,
+      sig: liveGamesSig(games),
+      loading: false,
+      error: null,
+    };
+  } catch (e) {}
+}
+function persistLiveCache(payload) {
+  try {
+    if (!payload?.games?.length) return;
+    localStorage.setItem(LIVE_CACHE_KEY, JSON.stringify({
+      updated: payload.updated,
+      source: payload.source,
+      games: payload.games,
+    }));
+  } catch (e) {}
+}
+hydrateLiveCache();
+
 async function loadLive(force = false) {
   if (LV.loading) return;
   LV.loading = true;
@@ -2772,10 +2825,21 @@ async function loadLive(force = false) {
       return;
     }
     const rawGames = Array.isArray(d?.games) ? d.games : [];
-    const games = (!rawGames.length && d?.source === 'github-fallback' && LV.games.some(g => g.live && g.date === todayS()))
+    const prevById = new Map(LV.games.map(pg => [String(pg.id), pg]));
+    let games = (!rawGames.length && d?.source === 'github-fallback' && LV.games.some(g => g.live && g.date === todayS()))
       ? LV.games
-      : rawGames;
-    const sig = JSON.stringify(games.map(g => [g.id, g.score, g.status, g.live, g.finished, g.nodata, g.periods, g.events?.length || 0, g.stats]));
+      : rawGames.map(g => {
+          const prevG = prevById.get(String(g.id));
+          if (!prevG || prevG.date !== g.date) return g;
+          const merged = { ...g };
+          for (const k of LIVE_STAT_KEYS) {
+            if (merged[k] == null && prevG[k] != null) merged[k] = prevG[k];
+          }
+          if ((!merged.events || !merged.events.length) && prevG.events?.length) merged.events = prevG.events;
+          if ((!merged.stats || !merged.stats.length) && prevG.stats?.length) merged.stats = prevG.stats;
+          return merged;
+        });
+    const sig = liveGamesSig(games);
     const changed = sig !== LV.sig || !LV.ok;
     LV = {
       games,
@@ -2786,10 +2850,11 @@ async function loadLive(force = false) {
       loading: false,
       error: null,
     };
+    persistLiveCache(LV);
     updateLiveFooter();
     const curV = P().view || 'list';
     const liveRelevant = !curV || ['list', 'live', 'preview', 'cal', 'team'].includes(curV);
-    if (force || (changed && liveRelevant)) {
+    if (M.length && (force || (changed && liveRelevant))) {
       render(true); // background refresh mode: preserve scroll, open accordions & input focus
     }
   } catch (err) {
@@ -3106,7 +3171,7 @@ function svgExpVsAct(st) {
 function svgShareGauges(st) {
   const items = [
     ['Ожидаемые голы (xG%)', st.xg_pct],
-    ['Попытки бросков — Corsi (CF%)', st.cf_pct],
+    ['Доля всех бросков (в створ, мимо и блок.)', st.cf_pct],
     ['Неблокированные — Fenwick (FF%)', st.ff_pct],
     ['Броски в створ (SF%)', st.sf_pct],
   ].filter(x => x[1] != null);
@@ -3253,11 +3318,13 @@ function svgLeagueScatter(data, catKey) {
 // ───────── Flagship Home Components (khl.ru / nhl.com Broadcast Layout) ─────────
 function scorebarStrip(p) {
   const td = todayS();
+  const tmr = tomorrowS();
   const hasLive = LV.games.some(x => x.live);
   const liveList = LV.games.filter(x => x.live);
-  const doneList = LV.games.filter(x => !x.live);
+  const doneList = LV.games.filter(x => !x.live && (!x.date || x.date === td));
   const upGames = fixtures().filter(f => !f.m && f.d >= td && !liveOf(f.h, f.a, f.d)).slice(0, 14);
   const hasTodayUp = upGames.some(f => f.d === td);
+  const hasTmrUp = upGames.some(f => f.d === tmr);
 
   if (!liveList.length && !doneList.length && !upGames.length) {
     return { html: '', keys: new Set(), hasFinishedShown: false };
@@ -3272,6 +3339,7 @@ function scorebarStrip(p) {
   const shortDay = d => {
     if (!d) return '';
     if (d === td) return 'Сегодня';
+    if (d === tmr) return 'Завтра';
     return dObj(d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'short' }).replace('.', '');
   };
 
@@ -3315,7 +3383,7 @@ function scorebarStrip(p) {
     const favHit = isFav(f.h) || isFav(f.a);
     const lbl = playing
       ? `<span class="live-txt"><span class="live-dot"></span>LIVE</span>`
-      : `${f.d === td ? 'Сегодня' : dm(f.d) + ' ' + WD(f.d)}`;
+      : `${f.d === td ? 'Сегодня' : f.d === tmr ? 'Завтра' : dm(f.d) + ' ' + WD(f.d)}`;
     const jumpAttr = !markedFirstUp ? ' data-sb-up="1"' : '';
     markedFirstUp = true;
     parts.push(`<a class="tk-cell${playing ? ' is-live' : ''}${favHit ? ' is-fav' : ''}"${jumpAttr} href="${playing ? liveHref(f) : previewHref(f)}">
@@ -3327,12 +3395,13 @@ function scorebarStrip(p) {
 
   const hasRecent = liveList.length > 0 || doneList.length > 0;
   const capTitle = hasLive ? '<span class="live-dot"></span>Live-табло' : 'Табло КХЛ';
+  const upJumpLbl = hasTodayUp ? 'Сегодня' : hasTmrUp ? 'Завтра' : 'Далее';
   const switcher = hasRecent && upGames.length
     ? `<div class="sb-cap-switch">
         <button type="button" class="on" data-sbjump="start">${hasLive ? 'Сейчас' : 'Итоги'}</button>
-        <button type="button" data-sbjump="up">${hasTodayUp ? 'Сегодня' : 'Далее'}</button>
+        <button type="button" data-sbjump="up">${upJumpLbl}</button>
       </div>`
-    : `<div class="sb-cap-switch"><button type="button" class="on" data-sbjump="start">${hasTodayUp ? 'Сегодня' : 'Далее'}</button></div>`;
+    : `<div class="sb-cap-switch"><button type="button" class="on" data-sbjump="start">${upJumpLbl}</button></div>`;
 
   const html = `
     <section class="scorebar-wrap" aria-label="Табло матчей">
@@ -3380,7 +3449,7 @@ function pickHeroMatch(rkMap) {
     )[0];
     return {
       kind: 'up', home: fx.h, away: fx.a, date: fx.d, time: fx.t,
-      status: fx.d === td ? 'Сегодня' : dObj(fx.d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short' }),
+      status: fx.d === td ? 'Сегодня' : fx.d === tomorrowS() ? 'Завтра' : dObj(fx.d).toLocaleDateString('ru-RU', { day: 'numeric', month: 'long', weekday: 'short' }),
       href: previewHref(fx),
       cta: 'Превью и очные',
     };
@@ -3410,7 +3479,7 @@ function heroBanner(rkMap) {
   let mainHtml = '';
   if (h) {
     const kicker = h.kind === 'live'
-      ? `<span class="live-txt"><span class="live-dot"></span>${esc(h.status)}</span><span class="sep">·</span><span>Матч дня</span>`
+      ? `<span class="live-txt"><span class="live-dot"></span>${esc(h.status)}</span><span class="sep">·</span><span>Центральный матч</span>`
       : h.kind === 'up'
         ? `<span>Центральный матч</span><span class="sep">·</span><span>${esc(h.status)}${h.time ? ' · ' + esc(h.time) + ' МСК' : ''}</span>`
         : `<span>Итог дня</span><span class="sep">·</span><span>${dm(h.date)} · ${esc(h.status)}</span>`;
@@ -3442,7 +3511,6 @@ function heroBanner(rkMap) {
         <div class="hero-foot" style="justify-content:flex-start">
           <div style="display:flex;gap:8px;flex-wrap:wrap">
             <a class="hero-cta" href="${h.href}">${h.cta}</a>
-            <a class="hero-cta ghost" href="#view=league&grp=adv&cat=gsax&venue=all&win=s">xG и аналитика</a>
           </div>
         </div>
       </div>`;
@@ -3455,38 +3523,11 @@ function heroBanner(rkMap) {
       </div>`;
   }
 
-  // Right Pulse Rail: 3 real top leaders (Scorer, Goalie GSAx, Club xG%)
-  const plAll = PG.length ? aggregatePlayers() : [];
-  const topScorer = plAll.filter(o => o.pos !== 'в').sort((a, b) => b.pts - a.pts || b.g - a.g)[0];
-  const topGoalie = plAll.filter(o => o.pos === 'в' && o.sa >= 150).sort((a, b) => (b.gsax || 0) - (a.gsax || 0))[0];
-  const teamAdv = T.map(t => ({ t, st: calc(sel(t, null, 'all', sn)) })).filter(x => x.st.xg_pct != null).sort((a, b) => b.st.xg_pct - a.st.xg_pct)[0];
-
-  const railRows = [];
-  if (topScorer) railRows.push(`<a class="pulse-item" href="#view=player&t=${encodeURIComponent(topScorer.team)}&n=${encodeURIComponent(topScorer.name)}">
-    ${cr(topScorer.team, 30)}
-    <span class="pulse-main"><span class="pulse-lbl">Лучший бомбардир</span><span class="pulse-name">${esc(topScorer.name)}</span><span class="pulse-sub">${esc(topScorer.team)} · ${topScorer.g}+${topScorer.a}</span></span>
-    <span class="pulse-num"><b>${topScorer.pts}</b><span>ОЧК</span></span>
-  </a>`);
-  if (topGoalie) railRows.push(`<a class="pulse-item" href="#view=player&t=${encodeURIComponent(topGoalie.team)}&n=${encodeURIComponent(topGoalie.name)}">
-    ${cr(topGoalie.team, 30)}
-    <span class="pulse-main"><span class="pulse-lbl">Вратарь по GSAx</span><span class="pulse-name">${esc(topGoalie.name)}</span><span class="pulse-sub">${esc(topGoalie.team)} · ${f(topGoalie.sv_pct, 1)}%</span></span>
-    <span class="pulse-num"><b>${sg(topGoalie.gsax, 1)}</b><span>GSAx</span></span>
-  </a>`);
-  if (teamAdv) railRows.push(`<a class="pulse-item" href="#" ${go({ view: 'team', t: teamAdv.t, venue: 'all', win: 's', tab: 'adv' }, {})}>
-    ${cr(teamAdv.t, 30)}
-    <span class="pulse-main"><span class="pulse-lbl">Лидер по контролю (xG%)</span><span class="pulse-name">${esc(teamAdv.t)}</span><span class="pulse-sub">GSAx ${sg(teamAdv.st.gsax_tot, 1)}</span></span>
-    <span class="pulse-num"><b>${f(teamAdv.st.xg_pct, 1)}%</b><span>xG%</span></span>
-  </a>`);
-
   return `
     <section class="hero-banner" aria-label="Главный матч">
       <img class="hero-bg" src="img/arena-hero.jpg" alt="" aria-hidden="true">
       <div class="hero-scrim" aria-hidden="true"></div>
       ${mainHtml}
-      <aside class="hero-rail" aria-label="Лидеры сезона">
-        <div class="hero-rail-hdr"><span>Пульс сезона</span><span>${esc(sn)}</span></div>
-        ${railRows.join('') || '<div class="pulse-item"><span class="pulse-sub">Загрузка статистики игроков…</span></div>'}
-      </aside>
     </section>`;
 }
 
@@ -3644,7 +3685,7 @@ function favHomeBar(rkMap) {
     </a>
     <div class="fav-bar-games">
       ${lastM ? `<a class="fav-mini" href="${mHref(lastM)}"><span class="fav-mini-lbl">Посл.</span>${cr(lastOpp, 16)}<b>${lastScore}</b><span class="muted">${esc(abbr(lastOpp))}</span></a>` : ''}
-      ${nextFx ? `<a class="fav-mini" href="${nextHref}"><span class="fav-mini-lbl">${nextFx.d === td ? 'Сегодня' : dm(nextFx.d)}</span>${cr(nextOpp, 16)}<span>${nextFx.h === FAV ? 'vs' : '@'} ${esc(abbr(nextOpp))}</span>${nextFx.t ? `<span class="muted">${esc(nextFx.t)}</span>` : ''}</a>` : ''}
+      ${nextFx ? `<a class="fav-mini" href="${nextHref}"><span class="fav-mini-lbl">${nextFx.d === td ? 'Сегодня' : nextFx.d === tomorrowS() ? 'Завтра' : dm(nextFx.d)}</span>${cr(nextOpp, 16)}<span>${nextFx.h === FAV ? 'vs' : '@'} ${esc(abbr(nextOpp))}</span>${nextFx.t ? `<span class="muted">${esc(nextFx.t)}</span>` : ''}</a>` : ''}
     </div>
     <div class="fav-bar-acts">
       <a class="btn sm" href="#view=players&tm=${encodeURIComponent(FAV)}&win=s">Игроки</a>
@@ -3868,10 +3909,12 @@ function vTeam(p) {
 
     const tPlayers = PG.length ? aggregatePlayers({ team: t, win: w, venue: v, customSet: SELM }) : [];
     const sk = tPlayers.filter(o => o.pos !== 'в');
-    const gk = tPlayers.filter(o => o.pos === 'в' && o.sa > 0).sort((a, b) => (b.gsax || 0) - (a.gsax || 0));
+    const gk = tPlayers.filter(o => o.pos === 'в' && o.sa > 0);
+    const maxGkSa = gk.length ? Math.max(...gk.map(o => o.sa)) : 0;
+    const gkPool = gk.filter(o => o.sa >= Math.min(maxGkSa, Math.max(80, maxGkSa * 0.25)));
     const topPts = sk.slice().sort((a, b) => b.pts - a.pts || b.g - a.g)[0];
     const topG = sk.slice().sort((a, b) => b.g - a.g || b.pts - a.pts)[0];
-    const topGk = gk[0];
+    const topGk = gkPool.sort((a, b) => ((b.gsax || 0) - (a.gsax || 0)) || ((b.sv_pct || 0) - (a.sv_pct || 0)) || (b.sa - a.sa))[0] || gk[0];
     const ssec = p.ssec || 'all';
 
     h += `<div class="kpi-grid">
@@ -4827,7 +4870,7 @@ function vVs(p) {
     ${cmpBar('Пропущено / матч (факт)', sa.ga, sb.ga, f(sa.ga, 2), f(sb.ga, 2))}
     ${sa.xga_pg != null && sb.xga_pg != null ? cmpBar('Ожидаемые пропущенные (xGA / м)', sa.xga_pg, sb.xga_pg, f(sa.xga_pg, 2), f(sb.xga_pg, 2)) : ''}
     ${sa.xg_pct != null && sb.xg_pct != null ? cmpBar('Доля ожидаемых голов (xG%)', sa.xg_pct, sb.xg_pct, f(sa.xg_pct, 1) + '%', f(sb.xg_pct, 1) + '%') : ''}
-    ${sa.cf_pct != null && sb.cf_pct != null ? cmpBar('Corsi (CF%)', sa.cf_pct, sb.cf_pct, f(sa.cf_pct, 1) + '%', f(sb.cf_pct, 1) + '%') : ''}
+    ${sa.cf_pct != null && sb.cf_pct != null ? cmpBar('Доля всех бросков (в створ, мимо и блок.)', sa.cf_pct, sb.cf_pct, f(sa.cf_pct, 1) + '%', f(sb.cf_pct, 1) + '%') : ''}
     ${sa.pp_pct != null && sb.pp_pct != null ? cmpBar('Большинство %', sa.pp_pct, sb.pp_pct, f(sa.pp_pct, 1) + '%', f(sb.pp_pct, 1) + '%') : ''}
     ${sa.pk_pct != null && sb.pk_pct != null ? cmpBar('Меньшинство %', sa.pk_pct, sb.pk_pct, f(sa.pk_pct, 1) + '%', f(sb.pk_pct, 1) + '%') : ''}
   </div>`;
@@ -5124,7 +5167,7 @@ function pairCmpBars(home, away, sa, sb) {
     ['Пропущено / матч (факт)', sa.ga, sb.ga, f(sa.ga, 2), f(sb.ga, 2)],
     sa.xga_pg != null && sb.xga_pg != null ? ['Ожидаемые пропущенные (xGA / м)', sa.xga_pg, sb.xga_pg, f(sa.xga_pg, 2), f(sb.xga_pg, 2)] : null,
     sa.xg_pct != null && sb.xg_pct != null ? ['Доля ожидаемых голов (xG%)', sa.xg_pct, sb.xg_pct, f(sa.xg_pct, 1) + '%', f(sb.xg_pct, 1) + '%'] : null,
-    sa.cf_pct != null && sb.cf_pct != null ? ['Контроль попыток (CF%)', sa.cf_pct, sb.cf_pct, f(sa.cf_pct, 1) + '%', f(sb.cf_pct, 1) + '%'] : null,
+    sa.cf_pct != null && sb.cf_pct != null ? ['Доля всех бросков (в створ, мимо и блок.)', sa.cf_pct, sb.cf_pct, f(sa.cf_pct, 1) + '%', f(sb.cf_pct, 1) + '%'] : null,
     sa.sf != null && sb.sf != null ? ['Броски в створ / матч', sa.sf, sb.sf, f(sa.sf, 1), f(sb.sf, 1)] : null,
     sa.sv_pct != null && sb.sv_pct != null ? ['Отражённые броски %', sa.sv_pct, sb.sv_pct, f(sa.sv_pct, 1) + '%', f(sb.sv_pct, 1) + '%'] : null,
     sa.pp_pct != null && sb.pp_pct != null ? ['Большинство %', sa.pp_pct, sb.pp_pct, f(sa.pp_pct, 1) + '%', f(sb.pp_pct, 1) + '%'] : null,
@@ -5165,7 +5208,7 @@ function vPreview(p) {
   const stH = calc(winH), stA = calc(winA);
 
   const dateLbl = d
-    ? (d === td ? 'Сегодня' : dObj(d).toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' }))
+    ? (d === td ? 'Сегодня' : d === tomorrowS() ? 'Завтра' : dObj(d).toLocaleDateString('ru-RU', { weekday: 'short', day: 'numeric', month: 'long' }))
     : 'Предстоящий матч';
   const clubSub = (r) => r ? `#${r.rank} ${r.conf === 'w' ? 'Запад' : 'Восток'} · ${r.pts} очк. (${r.gp} игр)` : '';
 
@@ -5188,19 +5231,53 @@ function vPreview(p) {
 
   const clubLeaders = (team) => {
     if (!PG.length) return '';
-    const pls = aggregatePlayers({ team, win: w, venue: 'all' });
-    const topSk = pls.filter(o => o.pos !== 'в').sort((a, b) => b.pts - a.pts || b.g - a.g)[0];
-    const topGk = pls.filter(o => o.pos === 'в' && o.sa > 0).sort((a, b) => (b.gsax || 0) - (a.gsax || 0))[0];
-    if (!topSk && !topGk) return '';
-    return `<div class="leaders-grid" style="margin:0">
-      ${topSk ? `<a class="leader-card" href="#view=player&t=${encodeURIComponent(team)}&n=${encodeURIComponent(topSk.name)}&win=${encodeURIComponent(w)}">
-        <div style="min-width:0"><div class="leader-role">Бомбардир · ${esc(abbr(team))}</div><div class="leader-name">${esc(topSk.name)}</div><div class="meta">${topSk.g}+${topSk.a} за ${topSk.gp} игр</div></div>
-        <div><div class="leader-stat">${topSk.pts}</div><div class="leader-sub">ОЧК</div></div>
-      </a>` : ''}
-      ${topGk ? `<a class="leader-card" href="#view=player&t=${encodeURIComponent(team)}&n=${encodeURIComponent(topGk.name)}&win=${encodeURIComponent(w)}">
-        <div style="min-width:0"><div class="leader-role">Вратарь · ${esc(abbr(team))}</div><div class="leader-name">${esc(topGk.name)}</div><div class="meta">${f(topGk.sv_pct, 1)}% · ${topGk.gp} игр</div></div>
-        <div><div class="leader-stat ${topGk.gsax >= 0 ? 'win-val' : 'loss-val'}">${sg(topGk.gsax, 1)}</div><div class="leader-sub">GSAx</div></div>
-      </a>` : ''}
+    const recentWin = (w === '5' || w === '10') ? w : '5';
+    const recentLbl = recentWin === '10' ? 'посл. 10 игр' : 'посл. 5 игр';
+    const plsSeason = aggregatePlayers({ team, win: 's', venue: 'all' });
+    const plsHot = aggregatePlayers({ team, win: recentWin, venue: 'all' });
+
+    const byPts = (a, b) => (b.pts - a.pts) || (b.g - a.g) || ((b.pm || 0) - (a.pm || 0)) || ((b.toi || 0) - (a.toi || 0));
+    const gkAll = plsSeason.filter(o => o.pos === 'в' && o.sa > 0);
+    const maxGkSa = gkAll.length ? Math.max(...gkAll.map(o => o.sa)) : 0;
+    const gkPool = gkAll.filter(o => o.sa >= Math.min(maxGkSa, Math.max(80, maxGkSa * 0.25)));
+
+    const topSkS = plsSeason.filter(o => o.pos !== 'в').sort(byPts)[0];
+    const topSkH = plsHot.filter(o => o.pos !== 'в').sort(byPts)[0];
+    const topDefS = plsSeason.filter(o => o.pos === 'з').sort(byPts)[0];
+    const topDefH = plsHot.filter(o => o.pos === 'з').sort(byPts)[0];
+    const topGk = gkPool.sort((a, b) => ((b.gsax || 0) - (a.gsax || 0)) || ((b.sv_pct || 0) - (a.sv_pct || 0)) || (b.sa - a.sa))[0] || gkAll[0];
+
+    if (!topSkS && !topSkH && !topDefS && !topDefH && !topGk) return '';
+
+    const skRow = (label, o, winKey) => o ? `<a class="pv-leader-row" href="#view=player&t=${encodeURIComponent(team)}&n=${encodeURIComponent(o.name)}&win=${encodeURIComponent(winKey)}">
+      <div style="min-width:0">
+        <div class="pv-leader-tag">${label}</div>
+        <div class="pv-leader-name">${esc(o.name)}</div>
+        <div class="meta">${o.g}+${o.a} за ${o.gp} ${plural(o.gp, ['игру', 'игры', 'игр'])}${o.pm != null ? ` · ± ${o.pm > 0 ? '+' + o.pm : o.pm}` : ''}</div>
+      </div>
+      <div>
+        <div class="pv-leader-val">${o.pts}</div>
+        <div class="pv-leader-meta">ОЧК</div>
+      </div>
+    </a>` : '';
+
+    const gkRow = (o) => o ? `<a class="pv-leader-row" href="#view=player&t=${encodeURIComponent(team)}&n=${encodeURIComponent(o.name)}&win=s">
+      <div style="min-width:0">
+        <div class="pv-leader-tag">Лучший вратарь (сезон)</div>
+        <div class="pv-leader-name">${esc(o.name)}</div>
+        <div class="meta">${f(o.sv_pct, 1)}% сейвов · ${o.gp} ${plural(o.gp, ['игра', 'игры', 'игр'])}</div>
+      </div>
+      <div>
+        <div class="pv-leader-val ${o.gsax >= 0 ? 'win-val' : 'loss-val'}">${sg(o.gsax, 1)}</div>
+        <div class="pv-leader-meta">GSAx</div>
+      </div>
+    </a>` : '';
+
+    return `<div class="panel" style="overflow:hidden">
+      <div class="preview-col-hdr">${cr(team, 22)}<span>${esc(team)}</span></div>
+      ${(topSkS || topSkH) ? `<div class="pv-leader-grp">Бомбардиры</div>${skRow('Весь сезон', topSkS, 's')}${skRow(`В форме (${recentLbl})`, topSkH, recentWin)}` : ''}
+      ${(topDefS || topDefH) ? `<div class="pv-leader-grp">Защитники</div>${skRow('Весь сезон', topDefS, 's')}${skRow(`В форме (${recentLbl})`, topDefH, recentWin)}` : ''}
+      ${topGk ? `<div class="pv-leader-grp">Вратарь</div>${gkRow(topGk)}` : ''}
     </div>`;
   };
 
@@ -5245,7 +5322,7 @@ function vPreview(p) {
       ${recentList(away, winA)}
     </div>
 
-    ${PG.length ? `<div class="sec-head" style="margin-top:20px"><h3 class="sec-title">Лидеры за отрезок (${perTxt(w)})</h3></div>
+    ${PG.length ? `<div class="sec-head" style="margin-top:20px"><h3 class="sec-title">Лидеры команд (сезон и форма)</h3></div>
       <div class="preview-two">
         ${clubLeaders(home)}
         ${clubLeaders(away)}
@@ -5271,18 +5348,32 @@ function vLive(p) {
         <button type="button" class="btn sm" data-lvr>Обновить сейчас</button>
       </div>`;
   }
-  if (!g) return `${back}<div class="panel empty">Этот матч уже завершился или его нет в текущем live-списке.</div>`;
+  if (!g) {
+    if (!LV.ok && (LV.loading || !LV.error)) {
+      return `${back}<div class="panel empty">Загрузка данных и статистики матча…</div>`;
+    }
+    return `${back}<div class="panel empty">Этот матч уже завершился или его нет в текущем live-списке.</div>`;
+  }
 
+  const foVal = (v, all, i) => all && all[i] ? `${v[i]} (${Math.round(v[i] * 100 / all[i])}%)` : v[i];
+  const hasPpData = g.pp_opps && g.pp_goals && (g.pp_opps[0] || g.pp_opps[1] || g.pp_goals[0] || g.pp_goals[1]);
   const rows = [
-    ['Броски в створ', g.sog],
-    ['Вбрасывания', g.fo],
-    ['Удаления', g.pen],
-    ['Штраф, мин', g.pim],
-    ['Блок-броски', g.blk],
-    ['Силовые приёмы', g.hit],
-  ].filter(x => x[1] != null).map(([l, v]) => [l, v[0], v[1], v[0], v[1]]);
+    ['Броски в створ', g.sog, g.sog ? g.sog[0] : null, g.sog ? g.sog[1] : null],
+    ['Вбрасывания', g.fo, g.fo ? foVal(g.fo, g.fo_all, 0) : null, g.fo ? foVal(g.fo, g.fo_all, 1) : null],
+    ['Удаления', g.pen, g.pen ? g.pen[0] : null, g.pen ? g.pen[1] : null],
+    ['Штраф, мин', g.pim, g.pim ? g.pim[0] : null, g.pim ? g.pim[1] : null],
+    ['Большинство', hasPpData ? g.pp_opps : null, hasPpData ? `${g.pp_goals[0]}/${g.pp_opps[0]}` : null, hasPpData ? `${g.pp_goals[1]}/${g.pp_opps[1]}` : null],
+    ['Голы в меньшинстве', g.shg && (g.shg[0] || g.shg[1]) ? g.shg : null, g.shg ? g.shg[0] : null, g.shg ? g.shg[1] : null],
+    ['Блок-броски', g.blk, g.blk ? g.blk[0] : null, g.blk ? g.blk[1] : null],
+    ['Силовые приёмы', g.hit, g.hit ? g.hit[0] : null, g.hit ? g.hit[1] : null],
+  ].filter(x => x[1] != null).map(([l, v, d0, d1]) => [l, v[0], v[1], d0, d1]);
+  const hasPim = g.pim != null;
+  const hasPp = !!hasPpData;
   (g.stats || []).forEach(x => {
-    if (!rows.some(r => r[0] === x[0])) rows.push([x[0], parseFloat(x[1]) || 0, parseFloat(x[2]) || 0, x[1], x[2]]);
+    const nm = String(x[0] || '');
+    if (hasPim && /штраф/i.test(nm)) return;
+    if (hasPp && /большинств/i.test(nm)) return;
+    if (!rows.some(r => r[0] === nm)) rows.push([nm, parseFloat(x[1]) || 0, parseFloat(x[2]) || 0, x[1], x[2]]);
   });
 
   let pv = [0, 0];
@@ -5314,7 +5405,7 @@ function vLive(p) {
     </div>
     ${rows.length ? `<div class="sec-head"><h3 class="sec-title">Статистика матча</h3></div><div class="panel cmp-wrap">${rows.map(r => cmpBar(r[0], r[1], r[2], r[3], r[4])).join('')}</div>` : ''}
     ${evs.length ? `<div class="sec-head"><h3 class="sec-title">Хронология</h3></div>${timeline(evs, true)}` : '<div class="panel empty" style="margin-top:14px">События появятся по ходу матча.</div>'}
-    ${T.includes(g.home) && T.includes(g.away) ? `
+    ${g.live && !g.finished && T.includes(g.home) && T.includes(g.away) ? `
       ${winProbCard(g.home, g.away, g.date, 'Предматчевая вероятность')}
       ${h2hSection(g.home, g.away)}
       <div class="sec-head" style="margin-top:18px">
@@ -5323,7 +5414,7 @@ function vLive(p) {
       </div>
       ${pairCmpBars(g.home, g.away, calc(sel(g.home, null, 'all', season())), calc(sel(g.away, null, 'all', season())))}
     ` : ''}
-    <p class="meta" style="margin-top:10px">${g.arena ? esc(g.arena) + (g.att ? ' · ' + Number(g.att).toLocaleString('ru-RU') + ' зрителей' : '') + ' · ' : ''}Источник: ${esc(LV.source === 'github-fallback' ? 'GitHub live' : 'sportmail.ru (AJAX)')}</p>`;
+    <p class="meta" style="margin-top:10px">${g.arena ? esc(g.arena) + (g.att ? ' · ' + Number(g.att).toLocaleString('ru-RU') + ' зрителей' : '') + ' · ' : ''}Источник: ${esc(g.sog != null ? 'khl.ru (PDF) + sportmail.ru' : LV.source === 'github-fallback' ? 'GitHub live' : 'sportmail.ru (AJAX)')}</p>`;
 }
 
 // ───────── Main Render (Preserves scroll/search/open details during background live updates!) ─────────

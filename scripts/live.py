@@ -140,12 +140,102 @@ def _load_matches_info():
         return [], set(), 0.0
 
 
+_KHL_STAT_KEYS = ("sog", "fo", "fo_all", "pen", "pim", "pp_goals", "pp_opps", "shg", "blk", "hit")
+
+
+class _KhlLiveStats:
+    """Подтягивает официальную статистику (броски, вбрасывания, удаления, штраф, блоки, силовые, большинство)
+    из живых PDF-протоколов khl.ru (не чаще раза в 45 с для идущего матча и один раз для завершённого)."""
+
+    def __init__(self):
+        self.enabled = False
+        self.P = None
+        self.map: dict[tuple[str, str, str], int] = {}
+        self.cache: dict[int, tuple[float, bool, dict]] = {}   # gid -> (ts, is_final, stats)
+        self.last_scan = 0.0
+        try:
+            import pypdf  # noqa: F401
+            import protocols as P
+            self.P = P
+            self.enabled = True
+        except Exception as e:
+            log.info("khl PDF stats отключены (%s) — работаем только со sportmail", e)
+
+    def _parse(self, gid: int) -> dict | None:
+        P = self.P
+        try:
+            data = P.fetch_pdf(gid)
+            txt = P.pdf_to_text(data, False)
+            rec, _ = P.parse_text(txt, partial=True)
+            return rec
+        except P.NotFound:
+            return None
+        except Exception as e:
+            log.warning("khl PDF %s: %r", gid, e)
+            return None
+
+    def enrich(self, games: list[dict], known: list[str], now: float) -> None:
+        if not self.enabled or not games:
+            return
+        P = self.P
+        need_scan = any((g.get("date") or "", g["home"], g["away"]) not in self.map for g in games)
+        if need_scan and now - self.last_scan >= 180:
+            self.last_scan = now
+            try:
+                gstore = P.load_games()
+                have = {int(k) for k, r in gstore.items() if not r.get("bad")}
+                anchor = P._anchor_id(have)
+                cands = [g for g in range(anchor + 1, anchor + 22) if g not in have and g not in self.map.values()]
+                with ThreadPoolExecutor(max_workers=6) as ex:
+                    for gid, rec in zip(cands, ex.map(self._parse, cands)):
+                        if not rec:
+                            continue
+                        h = SM.norm(rec["home"], known) or rec["home"]
+                        a = SM.norm(rec["away"], known) or rec["away"]
+                        key = (rec["date"], h, a)
+                        self.map[key] = gid
+                        stats = {k: rec[k] for k in _KHL_STAT_KEYS if rec.get(k) is not None}
+                        self.cache[gid] = (now, bool(rec.get("fin")), stats)
+                log.info("khl PDF stats: найдено протоколов сегодняшних матчей: %d", len(self.map))
+            except Exception as e:
+                log.warning("khl PDF scan: %r", e)
+
+        to_fetch = []
+        for g in games:
+            key = (g.get("date") or "", g["home"], g["away"])
+            gid = self.map.get(key)
+            if not gid:
+                continue
+            cached = self.cache.get(gid)
+            if cached:
+                ts, is_final, _ = cached
+                if is_final or (not g.get("live") and now - ts < 180) or (now - ts < 45):
+                    continue
+            to_fetch.append(gid)
+        if to_fetch:
+            with ThreadPoolExecutor(max_workers=4) as ex:
+                for gid, rec in zip(to_fetch, ex.map(self._parse, to_fetch)):
+                    if rec:
+                        stats = {k: rec[k] for k in _KHL_STAT_KEYS if rec.get(k) is not None}
+                        self.cache[gid] = (now, bool(rec.get("fin")), stats)
+
+        for g in games:
+            gid = self.map.get((g.get("date") or "", g["home"], g["away"]))
+            if not gid or gid not in self.cache:
+                continue
+            _, _, stats = self.cache[gid]
+            for k, v in stats.items():
+                if v is not None:
+                    g[k] = v
+
+
 def main():
     log.info("live.py v5: ajax + keep finished games until official protocol")
     if not schedule_busy():
         log.info("по расписанию сейчас игр нет — выходим")
         return
     known, official, matches_mtime = _load_matches_info()
+    khl_stats = _KhlLiveStats()
     deadline = time.time() + RUN_MIN * 60
     sm: dict[str, dict] = {}
     next_scan, idle, last_sig, last_pub = 0.0, 0, None, 0.0
@@ -210,6 +300,7 @@ def main():
             if not rec["live"] and (key_off in official or (rec.get("date") and rec["date"] < today)):
                 sm.pop(key)
         out = sorted((dict(r) for r in sm.values()), key=lambda r: (r.get("time") or "", str(r["id"])))
+        khl_stats.enrich(out, known, t0)
         for g in out:
             for k in [k for k in g if k.startswith("_")]:
                 g.pop(k)

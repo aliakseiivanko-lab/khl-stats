@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
+import { extractText as extractPdfText } from 'unpdf';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -60,6 +61,27 @@ function loadKnownTeams() {
     data._knownTeams = [...set].sort();
   }
   return data._knownTeams;
+}
+
+function loadOfficialMatchSet() {
+  const data = readJsonCached(path.join(SITE_DIR, 'data', 'matches.json'));
+  if (!data) return new Set();
+  if (!data._officialSet) {
+    const set = new Set();
+    for (const m of data.matches || []) {
+      if (m.date && m.home && m.away) set.add(`${m.date}|${m.home}|${m.away}`);
+    }
+    data._officialSet = set;
+  }
+  return data._officialSet;
+}
+
+const KHL_STAT_KEYS = ['sog', 'fo', 'fo_all', 'pen', 'pim', 'pp_goals', 'pp_opps', 'shg', 'blk', 'hit'];
+function mergeStatKeys(dst, src) {
+  if (!dst || !src) return;
+  for (const k of KHL_STAT_KEYS) {
+    if (dst[k] == null && src[k] != null) dst[k] = src[k];
+  }
 }
 
 function loadScheduleByDate(dateStr) {
@@ -149,7 +171,7 @@ function parseMatchAjax(id, payload, homeHint, awayHint, known) {
   const tabs = Array.isArray(data.tabs) ? data.tabs : [];
 
   for (const tab of tabs) {
-    const items = tab?.content?.items;
+    const items = tab?.content?.items || tab?.data?.tables;
     if (!Array.isArray(items)) continue;
     for (const block of items) {
       if (block?.type === 'periods' && Array.isArray(block.tbody)) {
@@ -323,6 +345,191 @@ function parseMatchAjax(id, payload, homeHint, awayHint, known) {
   return rec;
 }
 
+const khlCookieJar = new Map();
+const khlPdfCache = {
+  map: new Map(),      // `${date}|${home}|${away}` -> gid
+  stats: new Map(),    // gid -> { ts, final, data }
+  lastScan: 0,
+};
+const KHL_PDF_HDR = {
+  'User-Agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+  Accept: 'application/pdf,application/xhtml+xml,text/html;q=0.9,*/*;q=0.8',
+  'Accept-Language': 'ru-RU,ru;q=0.9,en;q=0.8',
+  Referer: 'https://www.khl.ru/',
+};
+const KHL_MONTHS = {
+  января: '01', февраля: '02', марта: '03', апреля: '04', мая: '05', июня: '06',
+  июля: '07', августа: '08', сентября: '09', октября: '10', ноября: '11', декабря: '12',
+};
+
+async function fetchKhlPdf(gid, timeoutMs = 5500) {
+  let u = `https://www.khl.ru/pdf/1436/${gid}/game-${gid}-ru.pdf`;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+  try {
+    for (let i = 0; i < 6; i += 1) {
+      const ck = [...khlCookieJar.entries()].map(([k, v]) => `${k}=${v}`).join('; ');
+      const res = await fetch(u, {
+        headers: { ...KHL_PDF_HDR, ...(ck ? { Cookie: ck } : {}) },
+        redirect: 'manual',
+        signal: controller.signal,
+      });
+      for (const c of res.headers.getSetCookie?.() || []) {
+        const kv = c.split(';')[0];
+        const eq = kv.indexOf('=');
+        if (eq > 0) khlCookieJar.set(kv.slice(0, eq).trim(), kv.slice(eq + 1).trim());
+      }
+      if ([301, 302, 303, 307, 308].includes(res.status)) {
+        const loc = res.headers.get('location');
+        if (!loc) return null;
+        u = new URL(loc, u).href;
+        continue;
+      }
+      if (res.status === 404 || !res.ok) return null;
+      const buf = new Uint8Array(await res.arrayBuffer());
+      if (new TextDecoder().decode(buf.slice(0, 5)) !== '%PDF-') return null;
+      return buf;
+    }
+    return null;
+  } catch {
+    return null;
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+async function parseKhlLivePdf(gid, known) {
+  const buf = await fetchKhlPdf(gid);
+  if (!buf) return null;
+  try {
+    const { text } = await extractPdfText(buf, { mergePages: true });
+    const t = String(text || '').replace(/\u00a0/g, ' ').replace(/[ \t]+/g, ' ');
+    const md = t.match(/(\d{1,2})\s+([а-яё]+)\s+(\d{4})\s*г/i);
+    if (!md) return null;
+    const mm = KHL_MONTHS[md[2].toLowerCase()];
+    if (!mm) return null;
+    const date = `${md[3]}-${mm}-${md[1].padStart(2, '0')}`;
+    const mh = t.match(/Игра\s+\d+\s+Домашняя\s+игра\s+\d+/);
+    const ma = t.match(/Игра\s+\d+\s+Гостевая\s+игра/);
+    if (!mh || !ma || mh.index >= ma.index) return null;
+    const awayRaw = t.slice(mh.index + mh[0].length, ma.index).trim();
+    const pre = t.slice(Math.max(0, mh.index - 60), mh.index).trim();
+    const homeRaw = pre.split(/\d+\s+/).pop()?.trim() || '';
+    const home = normTeam(homeRaw, known);
+    const away = normTeam(awayRaw, known);
+    if (!home || !away) return null;
+
+    const data = {};
+    const sog = t.match(/БРОСКИ[\s\S]*?ВСЕГО\s+ВСЕГО\s+(\d+)\s*-\s*(\d+)\s+(\d+)\s*-\s*(\d+)/);
+    if (sog) data.sog = [Number(sog[2]), Number(sog[4])];
+    const fo = t.match(/ВБРАСЫВАНИЯ[\s\S]*?ВСЕГО\s+ВСЕГО\s+(\d+)\s*-\s*(\d+)\s*\/\s*\d+\s*%\s+(\d+)\s*-\s*(\d+)\s*\/\s*\d+\s*%/);
+    if (fo) {
+      data.fo = [Number(fo[1]), Number(fo[3])];
+      data.fo_all = [Number(fo[2]), Number(fo[4])];
+    }
+    const pen = t.match(/Итого\s*\(У-Штр\)\s*(\d+)\s*\/\s*(\d+)\s+Итого\s*\(У-Штр\)\s*(\d+)\s*\/\s*(\d+)/);
+    if (pen) {
+      data.pen = [Number(pen[1]), Number(pen[3])];
+      data.pim = [Number(pen[2]), Number(pen[4])];
+    }
+    const pp = t.match(/Большинство\s*\(Голы-Попытки\/Время\)\s*(\d+)\s*-\s*(\d+)\s*\/\s*[\d:]+\s+Большинство\s*\(Голы-Попытки\/Время\)\s*(\d+)\s*-\s*(\d+)\s*\//);
+    if (pp) {
+      data.pp_goals = [Number(pp[1]), Number(pp[3])];
+      data.pp_opps = [Number(pp[2]), Number(pp[4])];
+    }
+    const shg = t.match(/МЕНЬШИНСТВО\s*\(Голы\)[\s\S]*?((?:\d+\s+){7}\d+)/);
+    if (shg) {
+      const nums = shg[1].trim().split(/\s+/).map(Number);
+      if (nums.length === 8) data.shg = [nums[3], nums[7]];
+    }
+    const team = t.match(/КОМАНДНЫЕ ПОКАЗАТЕЛИ[\s\S]*?(\d+)\s+(\d+)\s+(?:\d+:\d+\s+)?(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(\d+)\s+(?:\d+:\d+\s+)?(\d+)\s+(\d+)\s+(\d+)/);
+    if (team) {
+      data.blk = [Number(team[1]), Number(team[6])];
+      data.hit = [Number(team[2]), Number(team[7])];
+    }
+    const isFinal = /Окончание матча:\s*\d{1,2}:\d{2}/.test(t);
+    return { date, home, away, final: isFinal, data };
+  } catch (err) {
+    console.warn(`[live] khl PDF ${gid} parse error:`, err?.message || err);
+    return null;
+  }
+}
+
+function getKhlAnchorId() {
+  const gstore = readJsonCached(path.join(__dirname, 'data', '1436', 'games.json'));
+  if (!gstore || typeof gstore !== 'object') return 902399;
+  const dated = Object.entries(gstore)
+    .filter(([, r]) => r && !r.bad && r.date)
+    .map(([k, r]) => ({ id: Number(k), d: r.date }))
+    .sort((a, b) => a.d.localeCompare(b.d) || a.id - b.id);
+  if (!dated.length) return 902399;
+  const recent = dated.slice(-20).map((x) => x.id).sort((a, b) => a - b);
+  const med = recent[Math.floor(recent.length / 2)];
+  const normal = dated.map((x) => x.id).filter((id) => id <= med + 100);
+  return normal.length ? Math.max(...normal) : med;
+}
+
+async function enrichGamesWithKhlPdfStats(games, known) {
+  if (!games.length) return;
+  const now = Date.now();
+  const needScan = games.some((g) => !khlPdfCache.map.has(`${g.date}|${g.home}|${g.away}`));
+  if (needScan && now - khlPdfCache.lastScan > 180_000) {
+    khlPdfCache.lastScan = now;
+    const anchor = getKhlAnchorId();
+    const mappedIds = new Set(khlPdfCache.map.values());
+    const cands = [];
+    for (let gid = anchor + 1; gid <= anchor + 18; gid += 1) {
+      if (!mappedIds.has(gid)) cands.push(gid);
+    }
+    if (cands.length && khlCookieJar.size === 0) {
+      const firstGid = cands.shift();
+      const first = await parseKhlLivePdf(firstGid, known);
+      if (first) {
+        khlPdfCache.map.set(`${first.date}|${first.home}|${first.away}`, firstGid);
+        khlPdfCache.stats.set(firstGid, { ts: now, final: first.final, data: first.data });
+      }
+    }
+    const found = await Promise.allSettled(cands.map(async (gid) => ({ gid, parsed: await parseKhlLivePdf(gid, known) })));
+    for (const r of found) {
+      if (r.status !== 'fulfilled' || !r.value?.parsed) continue;
+      const { gid, parsed } = r.value;
+      khlPdfCache.map.set(`${parsed.date}|${parsed.home}|${parsed.away}`, gid);
+      khlPdfCache.stats.set(gid, { ts: now, final: parsed.final, data: parsed.data });
+    }
+  }
+
+  const toFetch = [];
+  for (const g of games) {
+    const gid = khlPdfCache.map.get(`${g.date}|${g.home}|${g.away}`);
+    if (!gid) continue;
+    const cached = khlPdfCache.stats.get(gid);
+    if (cached && (cached.final || (!g.live && now - cached.ts < 180_000) || now - cached.ts < 45_000)) {
+      continue;
+    }
+    toFetch.push(gid);
+  }
+  if (toFetch.length) {
+    const fetched = await Promise.allSettled(toFetch.map(async (gid) => ({ gid, parsed: await parseKhlLivePdf(gid, known) })));
+    for (const r of fetched) {
+      if (r.status === 'fulfilled' && r.value?.parsed) {
+        const { gid, parsed } = r.value;
+        const prevData = khlPdfCache.stats.get(gid)?.data;
+        const nextData = { ...(prevData || {}), ...parsed.data };
+        khlPdfCache.stats.set(gid, { ts: now, final: parsed.final, data: nextData });
+      }
+    }
+  }
+
+  for (const g of games) {
+    const gid = khlPdfCache.map.get(`${g.date}|${g.home}|${g.away}`);
+    if (!gid) continue;
+    const cached = khlPdfCache.stats.get(gid);
+    if (!cached?.data) continue;
+    Object.assign(g, cached.data);
+  }
+}
+
 const liveCache = {
   payload: { updated: null, source: 'none', games: [] },
   fetchedAt: 0,
@@ -382,6 +589,7 @@ async function getSportmailMatchIds() {
 
 async function refreshLiveCache() {
   const known = loadKnownTeams();
+  const officialSet = loadOfficialMatchSet();
   const today = mskDateInfo(0);
   const yesterday = mskDateInfo(-1);
   const todaySched = loadScheduleByDate(today);
@@ -409,6 +617,10 @@ async function refreshLiveCache() {
       if (!meta || meta.date === today || meta.date === '') {
         idsToFetch.push(id);
       } else if (meta.date === yesterday) {
+        // Skip yesterday's games that already have official protocols in matches.json
+        if (meta.finished && meta.offKey && officialSet.has(meta.offKey)) {
+          continue;
+        }
         const prevG = liveCache.payload.games.find((g) => String(g.id) === String(id));
         if (meta.finished && prevG && nowPre - (meta.checkedAt || 0) < 5 * 60 * 1000) {
           keptYesterday.push(prevG);
@@ -424,22 +636,28 @@ async function refreshLiveCache() {
       }
     }
 
-    const settled = await Promise.allSettled(
-      idsToFetch.map(async (id) => {
-        const aj = await fetchJsonWithTimeout(
-          `${SM_BASE}/ajax/hockey-khl/407/match/${id}/?_=${Date.now()}`,
-          {
-            'User-Agent': UA,
-            'X-Requested-With': 'XMLHttpRequest',
-            'Cache-Control': 'no-cache',
-            Pragma: 'no-cache',
-            Referer: `${SM_BASE}/hockey-khl/407/match/${id}/`,
-          },
-          5000
-        );
-        return { id, rec: parseMatchAjax(id, aj, null, null, known) };
-      })
-    );
+    const settled = [];
+    const BATCH = 8;
+    for (let i = 0; i < idsToFetch.length; i += BATCH) {
+      const chunk = idsToFetch.slice(i, i + BATCH);
+      const part = await Promise.allSettled(
+        chunk.map(async (id) => {
+          const aj = await fetchJsonWithTimeout(
+            `${SM_BASE}/ajax/hockey-khl/407/match/${id}/?_=${Date.now()}`,
+            {
+              'User-Agent': UA,
+              'X-Requested-With': 'XMLHttpRequest',
+              'Cache-Control': 'no-cache',
+              Pragma: 'no-cache',
+              Referer: `${SM_BASE}/hockey-khl/407/match/${id}/`,
+            },
+            9000
+          );
+          return { id, rec: parseMatchAjax(id, aj, null, null, known) };
+        })
+      );
+      settled.push(...part);
+    }
 
     const nowMs = Date.now();
     games.push(...keptYesterday);
@@ -447,11 +665,13 @@ async function refreshLiveCache() {
       if (r.status !== 'fulfilled' || !r.value?.rec) continue;
       okCount += 1;
       const { id, rec: g } = r.value;
-      liveCache.idMeta.set(String(id), { date: g.date || '', finished: g.finished, checkedAt: nowMs });
-      // Include live games + today's matches + yesterday's matches (so results don't vanish at 00:00 MSK)
+      const offKey = `${g.date || ''}|${g.home}|${g.away}`;
+      const inOfficial = officialSet.has(offKey);
+      liveCache.idMeta.set(String(id), { date: g.date || '', finished: g.finished, offKey, checkedAt: nowMs });
+      // Include live games, today's started/finished games, and yesterday's games ONLY if not yet in official matches.json
       const isToday = g.date === today;
       const isYesterday = g.date === yesterday;
-      if ((isToday || isYesterday) && (g.live || g.finished || g.started)) {
+      if (g.live || (isToday && (g.finished || g.started)) || (isYesterday && !inOfficial && (g.finished || g.started))) {
         if (schedTimeMap.has(`${g.home}|${g.away}`) && !g.time) {
           g.time = schedTimeMap.get(`${g.home}|${g.away}`);
         }
@@ -468,11 +688,20 @@ async function refreshLiveCache() {
       }
     }
 
-    // Complete transient failure on per-match calls: keep last good cache
-    if (okCount === 0 && idsToFetch.length > 0 && liveCache.payload.games.length > 0) {
-      liveCache.payload = { ...liveCache.payload, source: 'sportmail-stale' };
-      liveCache.fetchedAt = Date.now();
-      return liveCache.payload;
+    // Complete transient failure on per-match calls: keep last good cache (or trigger GitHub fallback if empty)
+    if (okCount === 0 && idsToFetch.length > 0) {
+      if (liveCache.payload.games.length > 0) {
+        liveCache.payload = { ...liveCache.payload, source: 'sportmail-stale' };
+        liveCache.fetchedAt = Date.now() - 25_000;
+        return liveCache.payload;
+      }
+      throw new Error('sportmail returned 0 matches');
+    }
+    // Preserve any previously live game from today if its individual AJAX call timed out/failed
+    for (const prevG of liveCache.payload.games) {
+      if (prevG.live && prevG.date === today && !games.some((x) => String(x.id) === String(prevG.id))) {
+        games.push(prevG);
+      }
     }
   } catch (err) {
     console.warn('[live] sportmail fetch failed:', err?.message || err);
@@ -492,6 +721,23 @@ async function refreshLiveCache() {
     }
   }
 
+  try {
+    await enrichGamesWithKhlPdfStats(games, known);
+  } catch (err) {
+    console.warn('[live] khl PDF stats failed:', err?.message || err);
+  }
+
+  // Preserve previously fetched stats if a transient refresh returned a record without them
+  const prevById = new Map(liveCache.payload.games.map((pg) => [String(pg.id), pg]));
+  for (const g of games) {
+    const prevG = prevById.get(String(g.id));
+    if (prevG && prevG.date === g.date) {
+      mergeStatKeys(g, prevG);
+      if ((!g.events || !g.events.length) && prevG.events?.length) g.events = prevG.events;
+      if ((!g.stats || !g.stats.length) && prevG.stats?.length) g.stats = prevG.stats;
+    }
+  }
+
   // Track exact changed timestamp per match & prune entries older than 7 days
   const updatedIso = new Date().toISOString();
   const pruneCutoff = Date.now() - 7 * 86400 * 1000;
@@ -508,6 +754,14 @@ async function refreshLiveCache() {
       finished: g.finished,
       periods: g.periods,
       eventsLen: g.events?.length || 0,
+      sog: g.sog,
+      fo: g.fo,
+      pen: g.pen,
+      pim: g.pim,
+      blk: g.blk,
+      hit: g.hit,
+      pp_goals: g.pp_goals,
+      pp_opps: g.pp_opps,
       stats: g.stats,
     });
     const prev = liveCache.changedMap.get(key);
