@@ -1933,7 +1933,7 @@ tr.fav-row td:first-child { box-shadow: inset 3px 0 0 var(--fav); }
 // ───────── State & Helpers ─────────
 const $ = s => document.querySelector(s);
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-let M = [], T = [], PG = [], S = [], GOALS = null, ARCHIVE = null, gReq = false;
+let M_BASE = [], M = [], M_LIVE_SIG = '', T = [], PG = [], S = [], GOALS = null, ARCHIVE = null, gReq = false;
 const LIVE_CACHE_KEY = 'khl_live_cache_v1';
 const LIVE_STAT_KEYS = ['sog', 'fo', 'fo_all', 'pen', 'pim', 'pp_goals', 'pp_opps', 'shg', 'blk', 'hit'];
 let LV = { games: [], updated: null, ok: false, sig: '', source: '', loading: false, error: null };
@@ -2100,7 +2100,7 @@ const seasonOf = d => { const y = +d.slice(0, 4), st = +d.slice(5, 7) >= 7 ? y :
 const matchKey = m => `${m.date}|${m.home}|${m.away}`;
 const clk = iso => iso ? new Date(iso).toLocaleTimeString('ru-RU', { hour: '2-digit', minute: '2-digit', second: '2-digit' }) : '–';
 const res = m => m.home_goals + ':' + m.away_goals + (m.so ? ' Б' : m.ot ? ' ОТ' : '');
-const mHref = m => `#view=match&d=${m.date}&h=${encodeURIComponent(m.home)}&a=${encodeURIComponent(m.away)}`;
+const mHref = m => (m && m._fromLive && m._liveId) ? `#view=live&id=${m._liveId}` : `#view=match&d=${m.date}&h=${encodeURIComponent(m.home)}&a=${encodeURIComponent(m.away)}`;
 
 // ───────── Team Colors, Logos & Conferences ─────────
 const TM = {
@@ -2763,7 +2763,7 @@ function hydrateLiveCache() {
     const ts = c?.updated ? Date.parse(c.updated) : 0;
     if (!ts || Date.now() - ts > 15 * 60 * 1000 || !Array.isArray(c?.games) || !c.games.length) return;
     const td = todayS();
-    const games = c.games.filter(g => g && (g.live || !g.date || g.date >= td));
+    const games = c.games.filter(g => g && (g.live || g.finished || !g.date || g.date >= td));
     if (!games.length) return;
     LV = {
       games,
@@ -2787,6 +2787,63 @@ function persistLiveCache(payload) {
   } catch (e) {}
 }
 hydrateLiveCache();
+
+function liveGameToMatch(g) {
+  const numPair = arr => Array.isArray(arr) && arr.length === 2 && arr[0] != null && arr[1] != null;
+  const m = {
+    date: g.date,
+    season: seasonOf(g.date),
+    home: g.home,
+    away: g.away,
+    home_goals: g.score[0],
+    away_goals: g.score[1],
+    ot: Boolean(g.ot || g.so),
+    so: Boolean(g.so),
+    ...(g.time ? { time: g.time } : {}),
+    _fromLive: true,
+    _liveId: g.id,
+  };
+  if (numPair(g.sog)) { m.home_shots = g.sog[0]; m.away_shots = g.sog[1]; }
+  if (numPair(g.fo)) { m.home_fo = g.fo[0]; m.away_fo = g.fo[1]; }
+  if (numPair(g.pim)) { m.home_pim = g.pim[0]; m.away_pim = g.pim[1]; }
+  if (numPair(g.blk)) { m.home_blocks = g.blk[0]; m.away_blocks = g.blk[1]; }
+  if (numPair(g.hit)) { m.home_hits = g.hit[0]; m.away_hits = g.hit[1]; }
+  if (numPair(g.pp_goals)) { m.home_pp_goals = g.pp_goals[0]; m.away_pp_goals = g.pp_goals[1]; }
+  if (numPair(g.pp_opps)) { m.home_pp_opps = g.pp_opps[0]; m.away_pp_opps = g.pp_opps[1]; }
+  if (numPair(g.shg)) { m.home_shg = g.shg[0]; m.away_shg = g.shg[1]; }
+  return m;
+}
+
+function syncLiveIntoMatches() {
+  if (!M_BASE.length) return false;
+  const baseKeys = new Set(M_BASE.map(matchKey));
+  const seen = new Set();
+  const extra = [];
+  for (const g of LV.games || []) {
+    if (!g || g.live || !g.finished || !g.date || !g.home || !g.away) continue;
+    if (!Array.isArray(g.score) || g.score.length !== 2 || g.score[0] == null || g.score[1] == null) continue;
+    if (g.score[0] === g.score[1]) continue;
+    if (T.length && (!T.includes(g.home) || !T.includes(g.away))) continue;
+    const k = matchKey(g);
+    if (baseKeys.has(k) || seen.has(k)) continue;
+    seen.add(k);
+    extra.push(liveGameToMatch(g));
+  }
+  const sig = JSON.stringify(extra.map(m => [
+    m.date, m.home, m.away, m.home_goals, m.away_goals, m.ot, m.so,
+    m.home_shots, m.away_shots, m.home_fo, m.away_fo, m.home_pim, m.away_pim,
+    m.home_blocks, m.away_blocks, m.home_hits, m.away_hits,
+    m.home_pp_goals, m.away_pp_goals, m.home_pp_opps, m.away_pp_opps,
+    m.home_shg, m.away_shg,
+  ]));
+  const changed = sig !== M_LIVE_SIG;
+  if (changed || M.length !== M_BASE.length + extra.length) {
+    M_LIVE_SIG = sig;
+    M = extra.length ? [...M_BASE, ...extra] : M_BASE.slice();
+    return true;
+  }
+  return false;
+}
 
 async function loadLive(force = false) {
   if (LV.loading) return;
@@ -2850,10 +2907,15 @@ async function loadLive(force = false) {
       error: null,
     };
     persistLiveCache(LV);
+    const liveMergedChanged = syncLiveIntoMatches();
+    if (liveMergedChanged) {
+      invalidateDataCaches();
+      buildLeagueBaseline();
+    }
     updateLiveFooter();
     const curV = P().view || 'list';
-    const liveRelevant = !curV || ['list', 'live', 'preview', 'cal', 'team'].includes(curV);
-    if (M.length && (force || (changed && liveRelevant))) {
+    const liveRelevant = !curV || ['list', 'live', 'preview', 'cal', 'team', 'table', 'playoff', 'league', 'vs'].includes(curV);
+    if (M.length && (force || liveMergedChanged || (changed && liveRelevant))) {
       render(true); // background refresh mode: preserve scroll, open accordions & input focus
     }
   } catch (err) {
@@ -4921,6 +4983,7 @@ function vMatch(p) {
   const back = `<a class="btn sm" href="#" data-back style="margin-bottom:14px">${ICO.back}Назад</a>`;
   if (!m) return back + '<div class="panel empty">Матч не найден.</div>';
   const d = GOALS && GOALS[matchKey(m)];
+  if (m._fromLive && m._liveId && !d) return vLive({ id: m._liveId });
   const tm = x => x.h ? m.away : m.home;
   const gx = GIX.get(matchKey(m));
   const evs = d ? [
@@ -5141,11 +5204,11 @@ function h2hSection(home, away, title = 'Очные встречи команд'
             <span class="pick-dt">${dm(m.date)}</span>
             <span class="pick-ha" title="Домашний матч: ${esc(m.home)}">Лёд: ${esc(abbr(m.home))}</span>
             <span class="recent-opp">
-              <span style="font-weight:${hWon ? 700 : 500}">${esc(m.home)}</span>
+              <span style="font-weight:${hWon ? 700 : 500}">${esc(home)}</span>
               <span class="muted">–</span>
-              <span style="font-weight:${!hWon ? 700 : 500}">${esc(m.away)}</span>
+              <span style="font-weight:${!hWon ? 700 : 500}">${esc(away)}</span>
             </span>
-            <span class="recent-score">${m.home_goals}:${m.away_goals}${suf}</span>
+            <span class="recent-score">${scH}:${scA}${suf}</span>
             <span class="meta">→</span>
           </a>`;
         }).join('')}
@@ -5679,13 +5742,15 @@ Promise.all([
   fetch('logos/list.json').then(r => r.ok ? r.json() : {}).catch(() => ({})),
   fetch('data/schedule.json', { cache: 'no-cache' }).then(r => r.ok ? r.json() : null).catch(() => null),
 ]).then(([md, lg, sc]) => {
-  M = md.matches || [];
-  T = [...new Set(M.flatMap(m => [m.home, m.away]))].sort();
+  M_BASE = md.matches || [];
+  M = M_BASE.slice();
+  T = [...new Set(M_BASE.flatMap(m => [m.home, m.away]))].sort();
   Object.assign(LG, lg || {});
   if (sc) S = sc.games || [];
   if (md.updated) {
     $('#upd').textContent = 'Протоколы обновлены: ' + new Date(md.updated).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
   }
+  syncLiveIntoMatches();
   invalidateDataCaches();
   buildLeagueBaseline();
   syncFavHeader();
